@@ -1,15 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import {
   Map as MapIcon,
-  Filter,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  FileText,
-  Building2,
   PhoneCall,
   X,
   Layers,
@@ -43,7 +37,7 @@ export default function OfficerOperationalMapPage() {
     riskZones: true,
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [mapLayers, operationalIncidents, activeAlerts] = await Promise.all([
@@ -63,7 +57,7 @@ export default function OfficerOperationalMapPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter]);
 
   useEffect(() => {
     loadData();
@@ -73,7 +67,7 @@ export default function OfficerOperationalMapPage() {
     };
     window.addEventListener("officer_ws_message", handleWsEvent);
     return () => window.removeEventListener("officer_ws_message", handleWsEvent);
-  }, [statusFilter]);
+  }, [statusFilter, loadData]);
 
   const toggleLayer = (key: keyof typeof visibleLayers) => {
     setVisibleLayers((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -82,24 +76,23 @@ export default function OfficerOperationalMapPage() {
   return (
     <div className="space-y-4">
       {/* Control Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <MapIcon className="w-5 h-5 text-indigo-400" />
+          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <MapIcon className="w-5 h-5 text-indigo-400 shrink-0" />
             <span>Officer Operational GIS Command</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#8590a0] mt-0.5">
             Internal full-fidelity map displaying all triage stages, restricted reporter IDs, and facilities
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Status Filter */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <select
             aria-label="Filter Map Incidents by Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-slate-950 text-xs text-slate-200 border border-slate-800 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-semibold"
+            className="h-9 bg-[#0b0d11] text-xs text-slate-200 border border-[#2a3039] rounded-lg px-3 focus:outline-none focus:ring-1 focus:ring-orange-500 font-medium"
           >
             <option value="all">All Incidents (Full Pipeline)</option>
             <option value="submitted">Submitted Only (Unverified)</option>
@@ -109,49 +102,54 @@ export default function OfficerOperationalMapPage() {
           </select>
 
           <button
+            type="button"
             onClick={loadData}
-            className="text-xs bg-slate-950 hover:bg-slate-850 text-slate-300 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+            className="h-9 text-xs bg-[#0b0d11] hover:bg-[#1a1e25] text-slate-200 border border-[#2a3039] px-3.5 rounded-lg inline-flex items-center gap-1.5 font-semibold whitespace-nowrap transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? "animate-spin" : ""}`} />
             <span>Sync</span>
           </button>
         </div>
       </div>
 
-      {/* Map + Detail Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        {/* Map */}
-        <div className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative shadow-md h-[620px]">
+      {/* Map + Detail Panel (Equal Height Aligned Grid) */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 items-stretch">
+        <div className="lg:col-span-3 bg-[#12151a] border border-[#2a3039] rounded-lg overflow-hidden relative shadow-sm h-[520px] lg:h-[620px]">
           <LeafletMap
             center={[19.076, 72.877]}
             zoom={11}
             layersData={layersData}
             visibleLayers={visibleLayers}
+            showUnverified={true}
+            heightClass="min-h-[520px] lg:min-h-[620px]"
             onSelectFeature={(feat) => setSelectedFeature(feat)}
           />
 
           {/* Officer Layer Controls Pill */}
-          <div className="absolute top-4 right-4 bg-slate-900/90 backdrop-blur-sm border border-slate-800 p-2 rounded-lg text-[11px] flex items-center gap-1.5 z-[400] shadow-lg">
+          <div className="absolute top-3 right-3 bg-[#12151a]/95 backdrop-blur-sm border border-[#2a3039] p-1.5 rounded-lg text-[11px] flex items-center gap-1 z-[400] shadow-lg">
             <button
+              type="button"
               onClick={() => toggleLayer("facilities")}
-              className={`px-2 py-1 rounded font-semibold transition ${
-                visibleLayers.facilities ? "bg-blue-900/80 text-blue-300" : "text-slate-400"
+              className={`px-2.5 py-1 rounded font-semibold transition ${
+                visibleLayers.facilities ? "bg-blue-900/80 text-blue-200" : "text-[#8590a0] hover:text-white"
               }`}
             >
               Facilities
             </button>
             <button
+              type="button"
               onClick={() => toggleLayer("incidents")}
-              className={`px-2 py-1 rounded font-semibold transition ${
-                visibleLayers.incidents ? "bg-amber-900/80 text-amber-300" : "text-slate-400"
+              className={`px-2.5 py-1 rounded font-semibold transition ${
+                visibleLayers.incidents ? "bg-amber-900/80 text-amber-200" : "text-[#8590a0] hover:text-white"
               }`}
             >
               Incidents
             </button>
             <button
+              type="button"
               onClick={() => toggleLayer("alerts")}
-              className={`px-2 py-1 rounded font-semibold transition ${
-                visibleLayers.alerts ? "bg-red-900/80 text-red-300" : "text-slate-400"
+              className={`px-2.5 py-1 rounded font-semibold transition ${
+                visibleLayers.alerts ? "bg-red-900/80 text-red-200" : "text-[#8590a0] hover:text-white"
               }`}
             >
               Alerts
@@ -159,8 +157,8 @@ export default function OfficerOperationalMapPage() {
           </div>
         </div>
 
-        {/* Selected Incident / Facility Inspector */}
-        <div className="lg:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between shadow-md">
+        {/* Selected Incident / Facility Inspector (Matched Height Sidecar) */}
+        <div className="lg:col-span-1 bg-[#12151a] border border-[#2a3039] rounded-lg p-4 flex flex-col justify-between shadow-sm lg:h-[620px] overflow-y-auto">
           {selectedFeature ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">

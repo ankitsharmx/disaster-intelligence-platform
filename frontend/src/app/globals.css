@@ -5,55 +5,736 @@
 :root {
   --background: #020617;
   --foreground: #f8fafc;
+  --civic-bg: #F2F6FC;
+  --civic-surface: #FFFFFF;
+  --civic-navy: #0A3D91;
+  --civic-ink: #0F1F3D;
+  --civic-muted: #51607A;
+  --civic-border: #DCE4F0;
+  --civic-tint: #E6F0FF;
+  --civic-sos: #C81E2E;
+  --civic-safe: #17703D;
+  --civic-warn: #F2A20C;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
+  font-family: "Noto Sans Devanagari", "Noto Sans Gurmukhi", "Noto Sans Tamil", var(--font-geist-sans), var(--font-geist-mono), system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Leaflet dark theme adjustments & smooth tiles */
-.leaflet-container {
-  background: #0f172a !important;
+body.citizen-theme {
+  --background: #F2F6FC;
+  --foreground: #0F1F3D;
+  color: #0F1F3D;
+  background: #F2F6FC;
+}
+
+body.citizen-theme :focus-visible {
+  outline: 2px solid #0A3D91;
+  outline-offset: 2px;
+}
+
+/* Civic Citizen UI Tokens (from Mobile + Web UI Spec) */
+.civic-card {
+  background: #FFFFFF;
+  border-radius: 22px;
+  border: 1px solid #DCE4F0;
+  box-shadow: 0 6px 20px rgba(15, 31, 61, 0.08);
+}
+
+.civic-tile {
+  background: #FFFFFF;
+  border-radius: 18px;
+  border: 1px solid #DCE4F0;
+  box-shadow: 0 3px 12px rgba(15, 31, 61, 0.06);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.civic-tile:hover {
+  transform: translateY(-2px);
+  border-color: #0A3D91;
+  box-shadow: 0 8px 20px rgba(10, 61, 145, 0.12);
+}
+
+.civic-chip {
+  white-space: nowrap;
+  border: 2px solid #DCE4F0;
+  background: #FFFFFF;
+  color: #0F1F3D;
+  border-radius: 22px;
+  padding: 8px 14px;
+  font-weight: 700;
+  font-size: 14px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.civic-chip-active {
+  background: #0A3D91;
+  color: #FFFFFF;
+  border-color: #0A3D91;
+}
+
+.civic-sos {
+  background: #C81E2E;
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 18px;
+  font-weight: 700;
+  min-height: 58px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 6px 16px rgba(200, 30, 46, 0.25);
+}
+
+.civic-sos:hover {
+  background: #B01927;
+}
+
+.civic-safe-btn {
+  background: #17703D;
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 16px;
+  font-weight: 700;
+  min-height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.civic-safe-btn:hover {
+  background: #166E3C;
+}
+
+/* =====================
+ * Government Command Theme (.govt-theme from UI Redesign)
+ * Neutral ink ramp (#0b0d11 / #12151a / #1a1e25 / #2a3039) & tool radii
+ * ===================== */
+body.govt-theme {
+  --background: #0b0d11;
+  --foreground: #e9ebef;
+  --hairline: #232831;
+  --accent: #e8590c;
+  color: #e9ebef;
+  background: #0b0d11;
+  font-feature-settings: "cv11", "ss01";
+  font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
+}
+
+body.govt-theme ::selection {
+  background: rgba(232, 89, 12, 0.35);
+  color: #ffffff;
+}
+
+body.govt-theme :focus-visible {
+  outline: 2px solid #e8590c;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+body.govt-theme select,
+body.govt-theme input,
+body.govt-theme textarea {
+  color-scheme: dark;
+}
+
+body.govt-theme input::placeholder,
+body.govt-theme textarea::placeholder {
+  color: #6b7485;
+}
+
+/* Precision Ink Surface & WCAG AA Contrast Overrides Scoped to Govt Command Portal */
+body.govt-theme .bg-slate-950 { background-color: #0b0d11 !important; }
+body.govt-theme .bg-slate-900 { background-color: #12151a !important; }
+body.govt-theme .bg-slate-800 { background-color: #1a1e25 !important; }
+body.govt-theme .border-slate-800 { border-color: #232831 !important; }
+body.govt-theme .border-slate-700 { border-color: #2a3039 !important; }
+body.govt-theme .text-slate-400 { color: #96a0b0 !important; }
+body.govt-theme .text-slate-500 { color: #8590a0 !important; }
+body.govt-theme .rounded-xl { border-radius: 8px; }
+body.govt-theme .rounded-2xl { border-radius: 10px; }
+
+/* Quiet scrollbars on Govt panels */
+body.govt-theme * {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3039 transparent;
+}
+
+/* Live WebSocket steady ring indicator */
+.live-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34d399;
+  flex-shrink: 0;
+}
+
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1px solid #34d399;
+  opacity: 0;
+  animation: live-ring 2.4s ease-out infinite;
+}
+
+.live-dot.off {
+  background: #5c6573;
+}
+
+.live-dot.off::after {
+  display: none;
+}
+
+@keyframes live-ring {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+.ar-marker {
+  background: none !important;
+  border: 0 !important;
+}
+
+.ar-marker svg {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  transition: transform 0.12s ease;
+}
+
+.ar-marker:hover svg {
+  transform: translateY(-1px) scale(1.08);
+}
+
+.ar-incident-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(245, 158, 11, 0.7);
+  animation: live-ring 2.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after,
+  .ar-incident-ring {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* GIGW 3.0 High Contrast Mode */
+html[data-contrast="high"] body.govt-theme {
+  background: #000000;
+  color: #ffffff;
+}
+html[data-contrast="high"] body.govt-theme .text-slate-300,
+html[data-contrast="high"] body.govt-theme .text-slate-400,
+html[data-contrast="high"] body.govt-theme .text-slate-500 {
+  color: #ffffff !important;
+}
+html[data-contrast="high"] [class*="border-slate"],
+html[data-contrast="high"] [class*="border-[#2a3039]"] {
+  border-color: #9aa3b2 !important;
+}
+html[data-contrast="high"] :focus-visible {
+  outline: 3px solid #ffd60a !important;
+  outline-offset: 2px;
+}
+#main-content:focus {
+  outline: none;
+}
+@media (pointer: coarse) {
+  button,
+  a[role="button"],
+  select {
+    min-height: 44px;
+  }
+}
+
+/* =====================
+   * Modern UI Enhancements
+ * ===================== */
+
+/* Smooth transitions for all interactive elements */
+* {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 150ms, 200ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Custom scrollbar for dark theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0f172a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 4px;
+  border: 2px solid #0f172a;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* Focus ring - accessible and visible */
+:focus-visible {
+  outline: 2px solid var(--primary-500, #f97316);
+  outline-offset: 2px;
+}
+
+/* =====================
+   * Card System
+ * ===================== */
+
+.card {
+  @apply bg-slate-900 border border-slate-800 rounded-xl shadow-lg;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.card:hover {
+  @apply shadow-xl;
+  transform: translateY(-2px);
+}
+
+.card-primary {
+  @apply border-l-4 border-orange-500;
+}
+
+.card-critical {
+  @apply border-l-4 border-red-500;
+}
+
+.card-verified {
+  @apply border-l-4 border-emerald-500;
+}
+
+.card-warning {
+  @apply border-l-4 border-amber-500;
+}
+
+/* =====================
+   * Badge System
+ * ===================== */
+
+.badge {
+  @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border;
+}
+
+.badge-critical {
+  @apply bg-red-900/50 text-red-300 border-red-800;
+}
+
+.badge-high {
+  @apply bg-orange-900/50 text-orange-300 border-orange-800;
+}
+
+.badge-moderate {
+  @apply bg-amber-900/50 text-amber-300 border-amber-800;
+}
+
+.badge-low {
+  @apply bg-emerald-900/50 text-emerald-300 border-emerald-800;
+}
+
+.badge-verified {
+  @apply bg-emerald-900/50 text-emerald-300 border-emerald-800;
+}
+
+.badge-pending {
+  @apply bg-amber-900/50 text-amber-300 border-amber-800;
+}
+
+.badge-rejected {
+  @apply bg-red-900/50 text-red-300 border-red-800;
+}
+
+.badge-resolved {
+  @apply bg-emerald-900/50 text-emerald-300 border-emerald-800;
+}
+
+/* =====================
+   * Button System
+ * ===================== */
+
+.btn {
+  @apply inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-colors;
+  @apply focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-orange-500;
+  @apply disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-primary {
+  @apply bg-orange-700 text-white border border-orange-700;
+}
+
+.btn-primary:hover {
+  @apply bg-orange-600 border-orange-600;
+}
+
+.btn-secondary {
+  @apply bg-slate-900 text-slate-300 border border-slate-700;
+}
+
+.btn-secondary:hover {
+  @apply bg-slate-800 text-white border-slate-600;
+}
+
+.btn-outline {
+  @apply bg-transparent text-slate-300 border border-slate-700;
+}
+
+.btn-outline:hover {
+  @apply bg-slate-900 text-white;
+}
+
+.btn-ghost {
+  @apply bg-transparent text-slate-300 border-transparent;
+}
+
+.btn-ghost:hover {
+  @apply bg-slate-900 text-white;
+}
+
+.btn-icon {
+  @apply p-2 text-slate-300 hover:text-white hover:bg-slate-900;
+  @apply rounded-lg transition-colors;
+}
+
+.btn-icon-active {
+  @apply bg-orange-700 text-white hover:bg-orange-600;
+}
+
+/* =====================
+   * Input System
+ * ===================== */
+
+.input {
+  @apply w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm;
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500;
+  @apply disabled:cursor-not-allowed disabled:opacity-50;
+  background-color: #0f172a;
+  border-color: #334155;
+}
+
+.input::placeholder {
+  @apply text-slate-500;
+}
+
+.input-label {
+  @apply text-xs font-semibold text-slate-300 mb-1.5 block;
+}
+
+.input-group {
+  @apply flex flex-col gap-1.5;
+}
+
+/* =====================
+   * Alert System
+ * ===================== */
+
+.alert {
+  @apply flex items-start gap-3 p-4 rounded-xl border;
+}
+
+.alert-critical {
+  @apply bg-red-950/50 border-red-800 text-red-300;
+}
+
+.alert-warning {
+  @apply bg-amber-950/50 border-amber-800 text-amber-300;
+}
+
+.alert-success {
+  @apply bg-emerald-950/50 border-emerald-800 text-emerald-300;
+}
+
+.alert-info {
+  @apply bg-blue-950/50 border-blue-800 text-blue-300;
+}
+
+.alert-icon {
+  @apply flex-shrink-0;
+}
+
+.alert-title {
+  @apply font-semibold mb-1;
+}
+
+.alert-message {
+  @apply text-sm;
+}
+
+/* =====================
+   * Modal/Dialog System
+ * ===================== */
+
+.modal-backdrop {
+  @apply fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4;
+}
+
+.modal {
+  @apply w-full max-w-lg bg-slate-900 border border-slate-800 rounded-xl shadow-2xl;
+}
+
+.modal-header {
+  @apply flex items-center justify-between border-b border-slate-800 px-6 py-4;
+}
+
+.modal-title {
+  @apply text-lg font-bold text-white;
+}
+
+.modal-body {
+  @apply px-6 py-4;
+}
+
+.modal-footer {
+  @apply flex justify-end gap-3 border-t border-slate-800 px-6 py-4;
+}
+
+/* =====================
+   * Emergency Hotline Banner
+ * ===================== */
+
+.hotline-banner {
+  @apply bg-gradient-to-r from-red-600 to-red-700 text-white px-4 py-2.5 text-sm font-semibold;
+  @apply flex items-center justify-between relative overflow-hidden;
+}
+
+.hotline-indicator {
+  @apply flex items-center gap-2.5;
+}
+
+.hotline-cta {
+  @apply bg-white text-red-700 px-3 py-1 rounded-full font-bold text-xs;
+  @apply hover:bg-red-50 transition-all shadow-md;
+}
+
+/* =====================
+   * Data Visualization
+ * ===================== */
+
+.progress-bar {
+  @apply bg-slate-800 rounded-full overflow-hidden h-2.5;
+}
+
+.progress-fill {
+  @apply h-full transition-all duration-300;
+}
+
+.progress-fill-critical {
+  @apply bg-red-500;
+}
+
+.progress-fill-high {
+  @apply bg-orange-500;
+}
+
+.progress-fill-moderate {
+  @apply bg-amber-500;
+}
+
+.progress-fill-low {
+  @apply bg-emerald-500;
+}
+
+.progress-fill-verified {
+  @apply bg-emerald-500;
+}
+
+/* =====================
+   * Leaflet Map Theming (Govt Dark vs Citizen Light)
+ * ===================== */
+
+body.govt-theme .leaflet-container {
+  background: #0b0d11 !important;
   font-family: inherit;
+  border-radius: 0.5rem;
 }
 
-.leaflet-control-zoom {
-  border: 1px solid #334155 !important;
-  border-radius: 8px !important;
+body.govt-theme .leaflet-tile-pane {
+  filter: brightness(0.74) contrast(1.06) saturate(0.72);
+}
+
+body.govt-theme .leaflet-control-zoom {
+  border: 1px solid #2a3039 !important;
+  border-radius: 6px !important;
   overflow: hidden;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5) !important;
 }
 
-.leaflet-control-zoom a {
-  background-color: #1e293b !important;
-  color: #f8fafc !important;
-  border-bottom: 1px solid #334155 !important;
+body.govt-theme .leaflet-control-zoom a {
+  background-color: #12151a !important;
+  color: #e9ebef !important;
+  border-bottom: 1px solid #2a3039 !important;
+  font-size: 16px;
 }
 
-.leaflet-control-zoom a:hover {
-  background-color: #334155 !important;
+body.govt-theme .leaflet-control-zoom a:hover {
+  background-color: #2a3039 !important;
 }
 
-.leaflet-control-attribution {
-  background: rgba(15, 23, 42, 0.85) !important;
-  color: #94a3b8 !important;
+body.govt-theme .leaflet-control-attribution {
+  background: rgba(11, 13, 17, 0.85) !important;
+  color: #838b98 !important;
   font-size: 10px !important;
   padding: 2px 8px !important;
-  border-radius: 4px 0 0 0;
 }
 
-.leaflet-control-attribution a {
+body.govt-theme .leaflet-control-attribution a {
   color: #f97316 !important;
   text-decoration: underline;
 }
 
-.leaflet-tooltip {
-  background-color: #0f172a !important;
-  color: #f8fafc !important;
-  border: 1px solid #334155 !important;
+body.govt-theme .leaflet-tooltip {
+  background-color: #12151a !important;
+  color: #e9ebef !important;
+  border: 1px solid #2a3039 !important;
   border-radius: 6px !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6) !important;
   font-size: 11px !important;
   padding: 6px 10px !important;
+}
+
+body.citizen-theme .leaflet-container {
+  background: #EBF2FB !important;
+  font-family: inherit;
+}
+
+body.citizen-theme .leaflet-tooltip {
+  background-color: #FFFFFF !important;
+  color: #0F1F3D !important;
+  border: 1px solid #DCE4F0 !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  padding: 6px 10px !important;
+}
+
+.leaflet-marker-icon {
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+}
+
+/* =====================
+   * Animations
+ * ===================== */
+
+@keyframes pulse-subtle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-float {
+  animation: float 3s ease-in-out infinite;
+}
+
+/* Spin animation for loading states */
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* =====================
+   * Utility Classes
+ * ===================== */
+
+/* Gradient backgrounds */
+.bg-gradient-primary {
+  background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);
+}
+
+.bg-gradient-emergency {
+  background: linear-gradient(135deg, #991b1b 0%, #ef4444 100%);
+}
+
+/* Text gradients */
+.text-gradient-primary {
+  background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.text-gradient-emergency {
+  background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* =====================
+   * RTL/Hindi Support
+ * ===================== */
+
+[dir="rtl"] {
+  text-align: right;
+}
+
+[dir="rtl"] .leaflet-control {
+  right: auto;
+  left: 10px;
+}
+
+/* =====================
+   * Print Styles
+   ===================== */
+@media print {
+  body {
+    background: white;
+    color: black;
+  }
+
+  .hotline-banner {
+    display: none;
+  }
+
+  .card {
+    page-break-inside: avoid;
+  }
 }

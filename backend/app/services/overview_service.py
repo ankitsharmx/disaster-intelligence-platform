@@ -50,14 +50,20 @@ class OverviewService:
 
         # Group latest observation by hazard type
         latest_observations: Dict[str, Any] = {}
+        # Pre-fetch recent DataSourceRun modes in one query to avoid N+1 lookups
+        runs_res = await db.execute(select(DataSourceRun).order_by(DataSourceRun.retrieval_time.desc()).limit(25))
+        recent_runs = runs_res.scalars().all()
+        source_mode_map: Dict[str, str] = {}
+        for r in recent_runs:
+            if r.source not in source_mode_map:
+                source_mode_map[r.source] = r.mode
+
         for obs in all_obs:
             if obs.hazard_type not in latest_observations:
-                # Determine source mode
-                run_res = await db.execute(
-                    select(DataSourceRun).filter(DataSourceRun.source == obs.source).order_by(DataSourceRun.retrieval_time.desc())
+                source_mode = source_mode_map.get(
+                    obs.source,
+                    "live" if "live" in obs.source else "demo",
                 )
-                last_run = run_res.scalars().first()
-                source_mode = last_run.mode if last_run else ("live" if "live" in obs.source else "demo")
 
                 latest_observations[obs.hazard_type] = {
                     "id": obs.id,
@@ -120,6 +126,16 @@ class OverviewService:
         risk_assessments["structured_landslide"] = landslide_eval
         risk_assessments["indicative_disclaimer"] = "Indicative risk — not an official warning."
 
+        # Unified composite summary for dashboard & citizen portal consumption
+        sev_order = {"LOW": (1, 20), "MEDIUM": (2, 50), "MODERATE": (2, 50), "HIGH": (3, 75), "CRITICAL": (4, 92)}
+        f_lv = flood_eval.get("riskLevel", "LOW").upper()
+        l_lv = landslide_eval.get("riskLevel", "LOW").upper()
+        f_rank, f_score = sev_order.get(f_lv, (1, 20))
+        l_rank, l_score = sev_order.get(l_lv, (1, 20))
+        composite_lv = f_lv if f_rank >= l_rank else l_lv
+        risk_assessments["composite_risk_level"] = composite_lv.lower()
+        risk_assessments["calculated_score"] = max(f_score, l_score)
+
         # 5. Retrieve safety guidance tailored to active hazard
         primary_hazard = "flood"
         if "rainfall" in latest_observations or "flood" in latest_observations:
@@ -145,9 +161,7 @@ class OverviewService:
             for g in guidance_records
         ]
 
-        # 6. Data Source Runs Health
-        runs_res = await db.execute(select(DataSourceRun).order_by(DataSourceRun.retrieval_time.desc()).limit(10))
-        recent_runs = runs_res.scalars().all()
+        # 6. Data Source Runs Health (reuse pre-fetched recent_runs)
         sources_status = [
             {
                 "source": r.source,
@@ -157,7 +171,7 @@ class OverviewService:
                 "retrieval_time": r.retrieval_time.isoformat() if r.retrieval_time else None,
                 "error": r.error,
             }
-            for r in recent_runs
+            for r in recent_runs[:10]
         ]
 
         return {

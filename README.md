@@ -16,7 +16,7 @@ flowchart TD
     subgraph API["Layer 2: FastAPI Central Application (Port 8000)"]
         Router["Versioned Router (/api/v1)"]
         AuthRBAC["Auth & 4-Role RBAC<br/>(Citizen, District Officer, State Admin, System Admin)"]
-        SpatialAPI["Geospatial & Overview Services<br/>(ST_Contains, Resolution, Facilities)"]
+        SpatialAPI["Geospatial & Overview Services<br/>(point-in-polygon district resolution, Facilities)"]
         AlertService["Targeted Alert Management<br/>(Isolation, Expiry, Geo-targeting)"]
         ReportService["Incident Verification Pipeline<br/>(Submit -> Review -> Verify/Reject/Resolve)"]
         IntegrationsAPI["Data Sources & Freshness API<br/>(/integrations/sources, /integrations/sync)"]
@@ -28,7 +28,7 @@ flowchart TD
         LandslideRules["Deterministic Landslide Risk<br/>(GSI Slope Gradient & 72h Antecedent Precip)"]
         TFIDF["Semantic Duplicate Grouping<br/>(TF-IDF Cosine Similarity + Haversine Radius)"]
         ConfidenceScorer["Explainable Credibility Scoring<br/>(5-Factor Multi-Signal Assessment)"]
-        MLBaseline["scikit-learn ML Risk Classifier<br/>(RandomForest & GradientBoosting: 98.3% Acc)"]
+        MLBaseline["scikit-learn ML Risk Classifier<br/>(Flood v2: balanced logistic regression + IMD rule override; see ML section)"]
     end
 
     subgraph Workers["Layer 4: Background Workers & Ingestion Daemon"]
@@ -37,8 +37,8 @@ flowchart TD
     end
 
     subgraph Storage["Layer 5: PostgreSQL 16 + PostGIS & Redis 7"]
-        PostGIS[("PostgreSQL 16 + PostGIS<br/>SRID 4326 Administrative Polygons & Spatial Index")]
-        RedisCache[("Redis 7<br/>Session Cache & API Rate Limiting")]
+        PostGIS[("PostgreSQL 16 + PostGIS<br/>SRID 4326 Administrative Polygons")]
+        RedisCache[("Redis 7<br/>Provisioned; login throttling is currently in-process (Redis-backed limiter planned)")]
     end
 
     subgraph ExternalSources["Layer 6: Live Data Feeds & External Providers"]
@@ -320,14 +320,96 @@ All risk thresholds and geographic datasets are rooted in documented public stan
 
 ---
 
-## 7. Setup & Reproducibility Guide
+## 6.3. Capstone Upgrades (v1.1) - what changed and why
 
-### 7.1. Prerequisites
+| Area | Change | Where |
+| :--- | :--- | :--- |
+| Security | Startup refuses weak/default `SECRET_KEY` outside development; seed passwords come from env or are random outside dev; login lockout after 5 failed attempts (HTTP 429); uploads validated by magic bytes with server-chosen extension | `core/config.py`, `core/rate_limit.py`, `db/init_db.py`, `services/report_service.py` |
+| Flood ML | v2 model: imbalance-aware, no calendar leakage features, leave-one-year-out validation, isotonic calibration, per-prediction top drivers + feature provenance, served level = max(ML, IMD rule) | `ml/training/train_flood_v2.py`, `intelligence/flood_ml_v2.py` |
+| Routing | Flood-aware A* (closed / penalised road segments) compared with naive shortest path | `response/routing.py`, `POST /api/v1/response/route` |
+| Impact | Facilities / shelters inside flood zones, usable shelter capacity | `response/impact.py`, `POST /api/v1/response/impact` |
+| Allocation | Hungarian-algorithm assignment of ambulances / boats / teams to risk-weighted zones | `response/allocation.py`, `POST /api/v1/response/allocate` |
+| What-if | Rainfall multiplier + flood footprint growth, baseline vs projected | `response/simulation.py`, `POST /api/v1/response/what-if` |
+
+### Flood model v2 - honest results
+Validation: leave-one-year-out over the 6 years that contain recorded flood onsets (2015, 2018, 2019, 2020, 2022, 2023). Years 2016, 2017, 2021 and 2024 have zero recorded onsets, which indicates gaps in the flood inventory, so they are excluded rather than treated as "no flood".
+
+| Model | Mean ROC-AUC | Mean PR-AUC | Recall when top 10% of days flagged |
+| :--- | :--- | :--- | :--- |
+| Baseline: rank by 7-day rain | 0.60 | 0.008 | 0.05 |
+| Monotonic physical-feature boosting | 0.64 | 0.010 | 0.09 (random = 0.10) |
+| Random forest (balanced) | 0.75 | 0.016 | 0.19 |
+| HistGradientBoosting (balanced) | 0.77 | 0.018 | 0.22 |
+| **Logistic regression (balanced) - champion** | **0.82** | **0.023** | **0.33** |
+
+Interpretation: positives are rare (~0.6% of district-days after exclusion), so absolute PR-AUC is low. Rainfall alone has little skill on this label set; the champion's lift comes mostly from climatology proxies (monsoon flag, temperature, humidity). It is therefore used as a **seasonal susceptibility ranking**, and rainfall-driven escalation comes from the IMD rule engine (served level = max of the two). The old v1 model predicted "no flood" for every 2023 day (recall 0). Treat all outputs as indicative, not official warnings. Better labels (event-level inventory, gauge-based flood stages) are the main route to a stronger model.
+
+---
+
+## 7. Modern UI/UX Design System
+
+The Apat-Rakshak frontend features a comprehensive design system built with:
+
+### Design Tokens (`frontend/src/styles/`)
+- **`design-system.ts`** - TypeScript design tokens with color scales, spacing, typography, shadows, and animations
+- **`tokens.css`** - CSS custom properties with semantic color mappings and utility classes
+- **`design-tokens.ts`** - CSS-in-JS compatible design tokens for styled components
+
+### Tailwind CSS Configuration (`frontend/tailwind.config.ts`)
+Extended color palette with:
+- **Emergency colors**: Red (`red-900` to `red-950`) for critical alerts
+- **Flood colors**: Amber (`amber-900` to `amber-950`) for warnings
+- **Success colors**: Emerald (`emerald-900` to `emerald-950`) for verified items
+- **Info colors**: Blue, indigo, slate scales for general UI elements
+
+Extended theme configuration including:
+- Custom fonts and typography scales
+- Spacing and sizing tokens
+- Shadow and animation keyframes
+- Dark theme optimizations
+
+### Reusable Components (`frontend/src/components/`)
+
+#### Dashboard Components
+- **`MetricCard.tsx`** - Reusable metric display card with status-based coloring and optional animation
+- **`WorkflowCard.tsx`** - Workflow link card with icons, counts, hover effects, and badge variants
+- **`StatusBadge.tsx`** - Status indicator badge with multiple states (critical, high, moderate, low, verified, pending, rejected, resolved, info, unknown)
+
+#### Navigation
+- **`Navbar.tsx`** - Enhanced navigation with:
+  - Gradient emergency hotline banner
+  - Slide-in mobile menu animation
+  - Improved accessibility attributes
+  - Active state highlighting
+
+### Global Styles (`frontend/src/app/globals.css`)
+- Modern card system with subtle shadows and hover effects
+- Breadcrumb and alert styling
+- Button variants (primary, secondary, danger, warning)
+- Modal and overlay transitions
+- Animation utilities (pulse-slow, bounce-in, fade-in)
+- Leaflet.js dark theme adjustments for maps
+
+### Real-time Features
+- WebSocket integration for live incident updates
+- Auto-refreshing dashboard metrics
+- Real-time operational event feed in officer dashboard
+
+### Bilingual Support (i18n)
+- Hindi/English locale support built on `next-intl`
+- Direction-aware layouts (LTR/RTL)
+- Translated labels for all UI elements
+
+---
+
+## 8. Setup & Reproducibility Guide
+
+### 8.1. Prerequisites
 - Docker & Docker Compose
 - Python 3.12+ (for local CLI utilities)
 - Git
 
-### 7.2. Launching the Multi-Container Platform
+### 8.2. Launching the Multi-Container Platform
 ```bash
 # 1. Clone repository and navigate to root
 git clone <repository_url>
@@ -340,16 +422,26 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-### 7.3. Service Ports & Health Checks
-| Service | Container Name | Port | Health Check |
+### 8.3. Service Ports, Dual-Portal Architecture & Health Checks
+| Service | Container Name | Port / Proxy | Purpose & Verification |
 | :--- | :--- | :--- | :--- |
-| **Frontend Web** | `cap_frontend` | `http://localhost:3000` | HTTP 200 on `/` |
-| **Backend API** | `cap_api` | `http://localhost:8000` | HTTP 200 on `/api/v1/health` |
-| **Background Worker** | `cap_worker` | Daemon | Persistent polling loop |
-| **PostgreSQL + PostGIS** | `cap_db` | `localhost:5433` (5432 internal)| `pg_isready` |
-| **Redis Cache** | `cap_redis` | `localhost:6379` | `redis-cli ping` |
+| **Citizen Web Portal** | `cap_frontend` | `http://localhost:3000` (Nginx `:80`) | Public Citizen Safety UI (blocks `/officer*` and `/backend-api/officer*`) |
+| **Government Admin Portal** | `cap_admin_portal` | `http://localhost:3001` (Nginx `:3081`) | Restricted Officer/Admin Command Center (`PORTAL_MODE=admin`) |
+| **Backend API** | `cap_api` | `http://127.0.0.1:8000` | FastAPI core; `/health` runs live `SELECT 1` DB connectivity probe |
+| **Nginx Reverse Proxy** | `cap_nginx` | `:80` (Citizen), `:3081` (Admin) | Security headers (CSP, `X-Frame-Options`, `nosniff`), API rate limits, TLS termination hook |
+| **Background Worker** | `cap_worker` | Daemon | Persistent telemetry & replay polling loop |
+| **PostgreSQL + PostGIS** | `cap_db` | `127.0.0.1:5433` (`5432` internal) | `pg_isready`, Alembic migrations (`alembic upgrade head`) |
+| **Redis Cache** | `cap_redis` | `127.0.0.1:6379` | Login throttle + per-endpoint rate limiting (`--requirepass` / internal net) |
 
-### 7.4. Default User Credentials
+> **Security & Operations Notes:**
+> - **Media Privacy:** Public `/uploads` static exposure has been removed. Attachments upload with authenticated user or report-scoped `X-Upload-Token` and download solely via `/api/v1/reports/{report_id}/media/{media_id}`.
+> - **Authentication & Audit Ledger:** Enforces 8+ character complex passwords, token `jti` revocation (`/api/v1/auth/logout`, `/change-password`), admin deactivation (`/users/{id}/status`), and records login successes/failures/lockouts into `audit_events`.
+> - **Pilot & ML Scope:** Seed geography targets Maharashtra districts (`1–4`); `FloodModelV2` uses Punjab training weights with deterministic IMD rule fallback elsewhere (`indicative triage aid`), and `Landslide v1` is marked `DEMO_ONLY`.
+> - **Local Python Setup:** Backend tests use `.venv` (`backend/requirements.txt`). Root dataset scripts require `pyarrow` (`ml/requirements.txt`).
+
+### 8.4. Default User Credentials (development only)
+> Outside `ENVIRONMENT=development` these accounts get random passwords (printed once in the API log) unless `SEED_*_PASSWORD` variables are set. Docker Compose defaults to `ENVIRONMENT=production` with `AUTO_CREATE_TABLES=false` (run `alembic upgrade head` on initial deploy).
+
 | Role | Email | Password | Assigned District |
 | :--- | :--- | :--- | :--- |
 | **System Administrator** | `admin@disastermgmt.gov` | `Admin@123456` | All Districts |
@@ -358,11 +450,14 @@ docker compose up --build -d
 | **District Officer** | `officer_pune@disastermgmt.gov` | `Officer@123456` | Pune (ID: 4) |
 | **Citizen** | `citizen@example.com` | `Citizen@123456` | Public User |
 
-### 7.5. Running Automated Tests & Benchmark
+### 8.5. Running Automated Tests
 ```bash
-# Run complete automated pytest suite (40 tests across all 6 phases)
-docker compose exec -T api pytest -v
+# Backend security + API suite (SQLite in-memory via FastAPI TestClient)
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
 
-# Run the live Success Criteria Benchmark
-docker compose exec -T api python benchmark_success_criteria.py
+# Frontend lint, typecheck & automated security/i18n verification
+cd frontend
+npx tsc --noEmit
+npm run lint
+npm test
 ```

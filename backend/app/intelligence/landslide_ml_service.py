@@ -146,6 +146,12 @@ class LandslideMLInferenceService:
             "riskLevel": risk_level,
             "rainfall_trigger_status": rainfall_trigger,
             "model_version": "landslide_v1.0.0",
+            "model_validity": "DEMO_ONLY",
+            "validity_warning": (
+                "v1 was trained on synthetic terrain values (hand-chosen ranges) with label == mountainous/plains, "
+                "so its perfect scores carry no real predictive information. Use the rainfall-threshold rule "
+                "engine for decisions until v2 is trained on DEM-derived terrain."
+            ),
             "algorithm": "Random_Forest_Coupled_GSI",
             "calculated_at": now_iso,
             "data_mode": "LIVE",

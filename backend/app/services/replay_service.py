@@ -7,7 +7,7 @@ from typing import Optional, Dict, Any, List
 from shapely.geometry import Point
 from geoalchemy2.shape import from_shape
 
-from app.db.session import AsyncSessionLocal
+import app.db.session as db_session
 from app.models.hazard import HazardObservation
 from app.models.report import CitizenReport
 from app.models.alert import Alert, AlertArea
@@ -175,7 +175,7 @@ class ReplayEngine:
         record_id = None
 
         try:
-            async with AsyncSessionLocal() as session:
+            async with db_session.AsyncSessionLocal() as session:
                 async with session.begin():
                     if etype == "hazard_observation":
                         lat = edata.get("latitude")

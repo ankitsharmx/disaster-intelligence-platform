@@ -1,28 +1,81 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import {
   CheckSquare,
-  Filter,
-  Search,
+  RefreshCw,
   CheckCircle2,
   XCircle,
-  Clock,
   RotateCcw,
-  UserCheck,
-  AlertTriangle,
-  RefreshCw,
-  Eye,
-  X,
-  MapPin,
-  ExternalLink,
-  Layers,
   Sparkles,
   CloudRain,
-  Activity,
+  X,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, resolveMediaUrl } from "@/lib/api";
 import { CitizenReport } from "@/types";
+import { INCIDENT_ICONS, HazardIcon } from "@/components/icons";
+
+function ProtectedMediaTile({ media }: { media: any }) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const mediaEndpoint = resolveMediaUrl(media.file_path, media.report_id, media.id);
+  const isImage = (media.content_type || "").startsWith("image/");
+
+  useEffect(() => {
+    let active = true;
+    let created: string | null = null;
+    if (!mediaEndpoint) return;
+    api
+      .fetchMediaObjectUrl(mediaEndpoint)
+      .then((blobUrl) => {
+        if (!active) {
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        created = blobUrl;
+        setObjectUrl(blobUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [mediaEndpoint]);
+
+  const handleOpenAttachment = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    try {
+      const url = objectUrl || (await api.fetchMediaObjectUrl(mediaEndpoint));
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  return (
+    <a
+      href={objectUrl || "#"}
+      onClick={handleOpenAttachment}
+      className="block rounded-lg border border-[#2a3039] bg-[#12151a] overflow-hidden hover:border-indigo-500 transition"
+    >
+      {isImage && objectUrl ? (
+        <img
+          src={objectUrl}
+          alt={media.file_name || "Citizen evidence"}
+          className="w-full h-32 object-cover"
+        />
+      ) : (
+        <div className="p-3 text-xs text-slate-300 truncate">
+          {failed
+            ? `Unavailable: ${media.file_name || "attachment"}`
+            : `Attachment: ${media.file_name || media.file_path}`}
+        </div>
+      )}
+    </a>
+  );
+}
 
 export default function VerificationQueuePage() {
   const [reports, setReports] = useState<CitizenReport[]>([]);
@@ -43,7 +96,7 @@ export default function VerificationQueuePage() {
   const [actionInProgress, setActionInProgress] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -54,7 +107,7 @@ export default function VerificationQueuePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, hazardFilter]);
 
   useEffect(() => {
     fetchReports();
@@ -64,7 +117,7 @@ export default function VerificationQueuePage() {
     };
     window.addEventListener("officer_ws_message", handleWsEvent);
     return () => window.removeEventListener("officer_ws_message", handleWsEvent);
-  }, [statusFilter, hazardFilter]);
+  }, [fetchReports]);
 
   // Open Report Detail Inspector
   const openReportDetail = async (id: number) => {
@@ -161,24 +214,23 @@ export default function VerificationQueuePage() {
   return (
     <div className="space-y-5">
       {/* Header and Filter Controls */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <CheckSquare className="w-5 h-5 text-indigo-400" />
-            <span>Incident Verification & Response Queue</span>
+          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <CheckSquare className="w-5 h-5 text-indigo-400 shrink-0" />
+            <span>Incident Verification &amp; Response Queue</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#8590a0] mt-0.5">
             Triage, corroborate against sensor signals, and publish field emergency reports
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Status filter */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <select
             aria-label="Filter by Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-slate-950 text-xs text-slate-200 border border-slate-800 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-500"
+            className="h-9 bg-[#0b0d11] text-xs text-slate-200 border border-[#2a3039] rounded-lg px-3 focus:outline-none focus:ring-1 focus:ring-orange-500 font-medium"
           >
             <option value="all">All Statuses</option>
             <option value="submitted">Submitted (Awaiting Review)</option>
@@ -188,12 +240,11 @@ export default function VerificationQueuePage() {
             <option value="resolved">Resolved</option>
           </select>
 
-          {/* Hazard filter */}
           <select
             aria-label="Filter by Hazard"
             value={hazardFilter}
             onChange={(e) => setHazardFilter(e.target.value)}
-            className="bg-slate-950 text-xs text-slate-200 border border-slate-800 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-500"
+            className="h-9 bg-[#0b0d11] text-xs text-slate-200 border border-[#2a3039] rounded-lg px-3 focus:outline-none focus:ring-1 focus:ring-orange-500 font-medium"
           >
             <option value="all">All Hazards</option>
             <option value="flood">Flood / Waterlogging</option>
@@ -203,10 +254,11 @@ export default function VerificationQueuePage() {
           </select>
 
           <button
+            type="button"
             onClick={fetchReports}
-            className="text-xs bg-slate-950 hover:bg-slate-850 text-slate-300 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+            className="h-9 text-xs bg-[#0b0d11] hover:bg-[#1a1e25] text-slate-200 border border-[#2a3039] px-3.5 rounded-lg inline-flex items-center gap-1.5 font-semibold whitespace-nowrap transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
         </div>
@@ -219,22 +271,22 @@ export default function VerificationQueuePage() {
       )}
 
       {/* Reports Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300">
-            <thead className="bg-slate-950 text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800">
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg overflow-hidden shadow-sm">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable verification queue table">
+          <table className="w-full text-left text-xs text-slate-300 border-collapse">
+            <thead className="bg-[#0b0d11] text-[#8590a0] text-[11px] font-bold uppercase tracking-wider border-b border-[#2a3039]">
               <tr>
-                <th className="py-3 px-4">ID</th>
-                <th className="py-3 px-4">Hazard</th>
+                <th className="py-3 px-4 whitespace-nowrap">ID</th>
+                <th className="py-3 px-4 whitespace-nowrap">Hazard</th>
                 <th className="py-3 px-4">Description</th>
-                <th className="py-3 px-4">Coordinates</th>
-                <th className="py-3 px-4">Confidence</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Submitted</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 whitespace-nowrap">Coordinates</th>
+                <th className="py-3 px-4 whitespace-nowrap text-right">Confidence</th>
+                <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                <th className="py-3 px-4 whitespace-nowrap">Submitted</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[#232831]">
               {loading ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400">
@@ -243,48 +295,57 @@ export default function VerificationQueuePage() {
                   </td>
                 </tr>
               ) : reports.length > 0 ? (
-                reports.map((rep) => (
-                  <tr key={rep.id} className="hover:bg-slate-850/60 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-white">#{rep.id}</td>
-                    <td className="py-3 px-4 uppercase font-bold text-indigo-300">
-                      {rep.type}
-                    </td>
-                    <td className="py-3 px-4 max-w-xs truncate text-slate-200" title={rep.description}>
-                      {rep.description}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                      {rep.latitude.toFixed(4)}, {rep.longitude.toFixed(4)}
-                    </td>
-                    <td className="py-3 px-4">
-                      {rep.confidence_score ? (
-                        <span className="font-bold text-emerald-400">
-                          {(rep.confidence_score * 100).toFixed(0)}%
+                reports.map((rep) => {
+                  const HazIcon = INCIDENT_ICONS[(rep.type || "").toLowerCase()] || HazardIcon;
+                  return (
+                    <tr key={rep.id} className="hover:bg-[#1a1e25] transition align-middle">
+                      <td className="py-3 px-4 font-mono font-bold text-white tabular-nums whitespace-nowrap">
+                        #{rep.id}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 uppercase font-bold text-indigo-300">
+                          <HazIcon size={15} className="text-orange-400 shrink-0" />
+                          <span>{rep.type.replace(/_/g, " ")}</span>
                         </span>
-                      ) : (
-                        <span className="text-slate-500">--</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${getStatusBadge(rep.status)}`}>
-                        {rep.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-400 text-[11px]">
-                      {new Date(rep.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => openReportDetail(rep.id)}
-                        className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-1 rounded text-xs transition"
-                      >
-                        Inspect & Review
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-3 px-4 max-w-xs sm:max-w-sm truncate text-slate-200" title={rep.description}>
+                        {rep.description}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-[#8590a0] tabular-nums whitespace-nowrap">
+                        {rep.latitude.toFixed(4)}, {rep.longitude.toFixed(4)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums whitespace-nowrap">
+                        {rep.confidence_score ? (
+                          <span className="font-mono font-bold text-emerald-400">
+                            {(rep.confidence_score * 100).toFixed(0)}%
+                          </span>
+                        ) : (
+                          <span className="text-[#8590a0]">--</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${getStatusBadge(rep.status)}`}>
+                          {rep.status.replace(/_/g, " ")}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[#8590a0] text-[11px] tabular-nums whitespace-nowrap">
+                        {new Date(rep.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openReportDetail(rep.id)}
+                          className="h-8 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-3 rounded text-xs transition whitespace-nowrap"
+                        >
+                          Inspect &amp; Review
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500">
+                  <td colSpan={8} className="py-12 text-center text-[#8590a0]">
                     No reports match the selected filters.
                   </td>
                 </tr>
@@ -308,13 +369,15 @@ export default function VerificationQueuePage() {
                 </span>
               </div>
               <button
+                type="button"
+                aria-label="Close modal"
                 onClick={() => {
                   setSelectedReportId(null);
                   setReportDetail(null);
                 }}
-                className="text-slate-400 hover:text-white font-bold text-sm"
+                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-[#1a1e25] transition"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -345,6 +408,20 @@ export default function VerificationQueuePage() {
                     </span>
                   </div>
                 </div>
+
+                {/* Uploaded Citizen Evidence Media */}
+                {reportDetail.report.media?.length > 0 && (
+                  <div className="bg-[#0b0d11] p-3 rounded-lg border border-[#2a3039] space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 block">
+                      Uploaded Field Evidence ({reportDetail.report.media.length}):
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {reportDetail.report.media.map((m: any) => (
+                        <ProtectedMediaTile key={m.id} media={m} />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Supporting Sensor Observations */}
                 {reportDetail.observations?.length > 0 && (
@@ -387,15 +464,16 @@ export default function VerificationQueuePage() {
 
                 {/* Review Notes Input */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
+                  <label htmlFor="queue-review-notes" className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
                     Officer Review Notes / Verification Remarks:
                   </label>
                   <textarea
+                    id="queue-review-notes"
                     rows={2}
                     value={reviewNotes}
                     onChange={(e) => setReviewNotes(e.target.value)}
                     placeholder="Enter factual justification for verification, rejection, or resolution..."
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full bg-[#0b0d11] border border-[#2a3039] rounded-lg p-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-orange-500"
                   />
                 </div>
 

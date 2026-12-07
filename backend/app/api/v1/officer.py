@@ -3,10 +3,11 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query, HTTPException, status, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
+from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db, AsyncSessionLocal
 from app.models.report import CitizenReport, ReportReview, ReportStatus, ReportMedia
-from app.models.alert import Alert
+from app.models.alert import Alert, AlertArea
 from app.models.hazard import HazardObservation
 from app.models.geography import Facility, District
 from app.models.audit import AuditEvent
@@ -20,17 +21,50 @@ from app.api.deps import require_officer_or_above
 from app.services.report_service import report_service
 from app.intelligence.duplicate_detector import duplicate_detector
 from app.core.roles import Role
+from app.core.security import decode_token
 from app.core.websocket import manager
 
 router = APIRouter(prefix="/officer", tags=["Officer Operations & Verification Queue"])
 
 
 @router.websocket("/ws")
-async def websocket_dashboard_endpoint(websocket: WebSocket):
+async def websocket_dashboard_endpoint(
+    websocket: WebSocket,
+    token: Optional[str] = Query(None, description="Officer/Admin JWT access token"),
+):
     """
     WebSocket endpoint for real-time government dashboard synchronization.
-    Broadcasts incident submissions, review decisions, and alert changes live.
+    Requires valid District Officer, State Admin, or System Admin credentials.
     """
+    raw_token = token
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header.split(" ", 1)[1].strip()
+
+    payload = decode_token(raw_token) if raw_token else None
+    user_id = payload.get("sub") if payload else None
+    if not user_id:
+        await websocket.close(code=1008, reason="Authentication required for Officer WebSocket")
+        return
+
+    db_dep = websocket.app.dependency_overrides.get(get_db, get_db)
+    db_gen = db_dep()
+    try:
+        db = await anext(db_gen)
+        res = await db.execute(select(User).filter(User.id == int(user_id)))
+        user = res.scalar_one_or_none()
+    finally:
+        await db_gen.aclose()
+
+    if not user or not user.is_active or user.normalized_role not in {
+        Role.DISTRICT_OFFICER,
+        Role.STATE_ADMIN,
+        Role.SYSTEM_ADMIN,
+    }:
+        await websocket.close(code=1008, reason="Forbidden: Officer or Administrator role required")
+        return
+
     await manager.connect(websocket)
     try:
         while True:
@@ -83,8 +117,12 @@ async def get_dashboard_metrics(
     # Unresolved metric definition: Incidents currently requiring intervention (submitted + under_review + verified)
     unresolved_count = counts["submitted"] + counts["under_review"] + counts["verified"]
 
-    # 2. Active alerts count
-    alert_q = select(func.count(Alert.id)).filter(Alert.status == "active")
+    # 2. Active alerts count (scoped to district if district officer)
+    alert_q = select(func.count(func.distinct(Alert.id))).filter(Alert.status == "active")
+    if district_filter:
+        alert_q = alert_q.join(AlertArea, Alert.id == AlertArea.alert_id).filter(
+            AlertArea.district_id == district_filter
+        )
     alert_res = await db.execute(alert_q)
     active_alerts = alert_res.scalar_one()
 
@@ -162,7 +200,11 @@ async def get_report_detail_with_context(
     - Machine learning duplicate detection clusters
     - Supporting environmental observations (weather rainfall, river level)
     """
-    q = select(CitizenReport).filter(CitizenReport.id == report_id)
+    q = (
+        select(CitizenReport)
+        .options(selectinload(CitizenReport.media), selectinload(CitizenReport.reviews))
+        .filter(CitizenReport.id == report_id)
+    )
     res = await db.execute(q)
     report = res.scalar_one_or_none()
     if not report:

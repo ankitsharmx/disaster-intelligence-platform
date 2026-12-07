@@ -3,29 +3,63 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  CheckCircle2,
   ClipboardList,
   FileText,
-  RefreshCw,
+  Globe2,
+  Home,
   Info,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { api } from "@/lib/api";
 import { CitizenReport } from "@/types";
+import { getCitizenText, getLanguageMeta, getPageText } from "@/lib/i18n";
+
+const GUEST_REPORTS_KEY = "cap_guest_submitted_reports";
 
 export default function MyReportsPage() {
-  const { language } = useApp();
+  const { locale, selectedDistrict, setLanguageModalOpen } = useApp();
+  const isEn = locale === "en";
+  const ct = getCitizenText(locale);
+  const pt = getPageText(locale);
+
+  const [profile, setProfile] = useState<{ full_name?: string; email?: string } | null>(null);
   const [reports, setReports] = useState<CitizenReport[]>([]);
+  const [guestReports, setGuestReports] = useState<CitizenReport[]>([]);
   const [loading, setLoading] = useState(true);
-  const [_error, setError] = useState<string | null>(null);
+  const [safetyCheckin, setSafetyCheckin] = useState<string | null>(null);
+
+  const loadLocalExtras = () => {
+    try {
+      const g = JSON.parse(localStorage.getItem(GUEST_REPORTS_KEY) || "[]");
+      setGuestReports(Array.isArray(g) ? g : []);
+      const sc = localStorage.getItem("cap_safety_checkin");
+      setSafetyCheckin(sc);
+    } catch {
+      setGuestReports([]);
+    }
+  };
 
   const fetchReports = async () => {
     setLoading(true);
-    setError(null);
+    loadLocalExtras();
     try {
-      const data = await api.getMyReports();
-      setReports(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load reports history.");
+      if (api.getToken()) {
+        const [me, data] = await Promise.all([
+          api.getMe().catch(() => null),
+          api.getMyReports().catch(() => []),
+        ]);
+        setProfile(me);
+        setReports(Array.isArray(data) ? data : []);
+      } else {
+        setProfile(null);
+        setReports([]);
+      }
+    } catch {
+      setReports([]);
     } finally {
       setLoading(false);
     }
@@ -33,188 +67,251 @@ export default function MyReportsPage() {
 
   useEffect(() => {
     fetchReports();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const getStatusBadge = (status: string) => {
+  // Combine server reports with any device-local submissions avoiding ID duplicates
+  const combinedReports: CitizenReport[] = [
+    ...reports,
+    ...guestReports.filter((gr) => !reports.some((sr) => sr.id === gr.id)),
+  ];
+
+  const getStepInfo = (status: string) => {
     switch (status.toLowerCase()) {
-      case "submitted":
+      case "resolved":
         return {
-          bg: "bg-blue-950 text-blue-300 border-blue-800",
-          label: language === "en" ? "Awaiting Review" : "सत्यापन लंबित",
-          desc: language === "en" ? "Received by system. Awaiting officer assignment." : "प्राप्त हुआ, अधिकारी समीक्षा की प्रतीक्षा है।",
-        };
-      case "under_review":
-        return {
-          bg: "bg-amber-950 text-amber-300 border-amber-800",
-          label: language === "en" ? "Under Field Review" : "समीक्षा जारी",
-          desc: language === "en" ? "An emergency officer is actively checking ground evidence." : "अधिकारी द्वारा जमीनी साक्ष्य की जांच की जा रही है।",
+          step: 3,
+          badge: "bg-[#E8F6EE] text-[#17703D] border-[#BBE4CB]",
+          label: pt.statusResolved,
+          desc: pt.statusResolved,
         };
       case "verified":
         return {
-          bg: "bg-emerald-950 text-emerald-300 border-emerald-800",
-          label: language === "en" ? "Verified & Published" : "सत्यापित एवं प्रकाशित",
-          desc: language === "en" ? "Confirmed on public map layers for emergency response." : "सत्यापित। यह सार्वजनिक मानचित्र पर दिखाई दे रही है।",
+          step: 3,
+          badge: "bg-[#E8F6EE] text-[#17703D] border-[#BBE4CB]",
+          label: pt.statusVerified,
+          desc: pt.statusVerified,
+        };
+      case "under_review":
+        return {
+          step: 2,
+          badge: "bg-[#FFF4E5] text-[#7A4400] border-[#F2A20C]",
+          label: pt.statusReview,
+          desc: pt.statusReview,
         };
       case "rejected":
         return {
-          bg: "bg-red-950 text-red-300 border-red-800",
-          label: language === "en" ? "Rejected" : "अस्वीकृत",
-          desc: language === "en" ? "Could not be verified or marked as duplicate/false report." : "साक्ष्य अपर्याप्त या गलत सूचना के कारण अस्वीकृत।",
-        };
-      case "resolved":
-        return {
-          bg: "bg-slate-800 text-slate-300 border-slate-700",
-          label: language === "en" ? "Resolved" : "समाधान पूर्ण",
-          desc: language === "en" ? "Incident neutralized by municipal or disaster teams." : "राहत दलों द्वारा स्थिति सामान्य कर दी गई है।",
-        };
-      case "reopened":
-        return {
-          bg: "bg-purple-950 text-purple-300 border-purple-800",
-          label: language === "en" ? "Reopened" : "पुनः जांच",
-          desc: language === "en" ? "Investigation reopened following new field information." : "नई जानकारी के आधार पर पुनः जांच शुरू की गई है।",
+          step: 0,
+          badge: "bg-[#FDECEE] text-[#C81E2E] border-[#F5C2C7]",
+          label: pt.statusRejected,
+          desc: pt.statusRejected,
         };
       default:
         return {
-          bg: "bg-slate-800 text-slate-400 border-slate-700",
-          label: status.toUpperCase(),
-          desc: "",
+          step: 1,
+          badge: "bg-[#EBF2FB] text-[#0A3D91] border-[#B6C7E0]",
+          label: pt.statusSubmitted,
+          desc: pt.statusSubmitted,
         };
     }
   };
 
+  const langMeta = getLanguageMeta(locale);
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2.5">
-            <ClipboardList className="w-6 h-6 text-orange-500" />
-            <span>{language === "en" ? "My Submitted Reports" : "मेरी दर्ज की गई रिपोर्ट"}</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            {language === "en"
-              ? "Track the verification and publication lifecycle of your reported incidents."
-              : "अपनी दर्ज की गई आपदा घटनाओं की वर्तमान स्थिति और अधिकारी टिप्पणियां देखें।"}
-          </p>
-        </div>
+    <div className="min-h-screen bg-[#F2F6FC] text-[#0F1F3D] pb-24 lg:pb-10">
+      <div className="max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-6 space-y-4">
+        {/* Citizen "Me" Profile & Quick Controls Card */}
+        <div className="civic-card p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-black text-[#0F1F3D] flex items-center gap-2">
+                <ClipboardList className="w-6 h-6 text-[#0A3D91]" />
+                <span>{pt.myReportsTitle}</span>
+              </h1>
+              <p className="text-xs text-[#5A6B86] mt-0.5">
+                {profile?.full_name
+                  ? `${profile.full_name} (${profile.email})`
+                  : pt.footerTagline}
+              </p>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={fetchReports}
-            className="text-xs bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>{language === "en" ? "Refresh" : "ताजा करें"}</span>
-          </button>
-          <Link
-            href="/report"
-            className="text-xs bg-orange-600 hover:bg-orange-500 text-white font-bold px-3 py-1.5 rounded-lg transition"
-          >
-            + {language === "en" ? "New Report" : "नई रिपोर्ट"}
-          </Link>
-        </div>
-      </div>
-
-      {/* Explanatory Notice */}
-      <div className="bg-slate-900/60 border border-slate-800 p-4 rounded-xl flex items-start gap-3 text-xs text-slate-400">
-        <Info className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <p className="font-semibold text-slate-300">
-            {language === "en" ? "About Report Verification:" : "रिपोर्ट सत्यापन प्रक्रिया:"}
-          </p>
-          <p>
-            {language === "en"
-              ? "To prevent rumors and unverified alarm during emergencies, new submissions are marked SUBMITTED and reviewed by authorized district disaster response officers before being published to the live public map."
-              : "आपातकाल के समय अफवाहों को रोकने के लिए, सभी रिपोर्टों की समीक्षा अधिकृत जिला अधिकारियों द्वारा की जाती है। सत्यापन के बाद ही रिपोर्ट सार्वजनिक मानचित्र पर दिखाई देती है।"}
-          </p>
-        </div>
-      </div>
-
-      {/* Reports List */}
-      {loading ? (
-        <div className="text-center py-16 space-y-2">
-          <div className="w-8 h-8 border-2 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-slate-400">{language === "en" ? "Loading your reports..." : "रिपोर्ट लोड हो रही हैं..."}</p>
-        </div>
-      ) : reports.length > 0 ? (
-        <div className="space-y-4">
-          {reports.map((report) => {
-            const badge = getStatusBadge(report.status);
-            return (
-              <div
-                key={report.id}
-                className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-3"
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchReports}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F7FC] border border-[#D9E2EF] text-xs font-extrabold text-[#0A3D91] hover:bg-[#E6EEF9]"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-400">#{report.id}</span>
-                    <span className="text-xs font-bold uppercase tracking-wider bg-slate-950 text-white px-2 py-0.5 rounded border border-slate-800">
-                      {report.type}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {new Date(report.created_at).toLocaleString()}
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                {ct.navMe}
+              </button>
+              <Link
+                href="/report"
+                className="civic-sos px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+              >
+                + {ct.navReport}
+              </Link>
+            </div>
+          </div>
+
+          {/* Citizen Quick Actions Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#E6EEF9]">
+            <Link
+              href="/gaon-suvidha"
+              className="rounded-2xl bg-[#EBF2FB] border border-[#B6C7E0]/60 p-3 flex items-center gap-2.5 hover:bg-[#dce8f9] transition-colors"
+            >
+              <Home className="w-5 h-5 text-[#0A3D91] shrink-0" />
+              <div>
+                <div className="text-xs font-black text-[#0F1F3D]">
+                  {ct.navGaon}
+                </div>
+                <div className="text-[11px] text-[#5A6B86] line-clamp-1">
+                  {pt.gaonTitle}
+                </div>
+              </div>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setLanguageModalOpen(true)}
+              className="rounded-2xl bg-[#F4F7FC] border border-[#D9E2EF] p-3 flex items-center gap-2.5 text-left hover:bg-[#E6EEF9] transition-colors"
+            >
+              <Globe2 className="w-5 h-5 text-[#0A3D91] shrink-0" />
+              <div>
+                <div className="text-xs font-black text-[#0F1F3D]">
+                  {ct.languageLabel}: {langMeta.nativeName}
+                </div>
+                <div className="text-[11px] text-[#5A6B86]">
+                  {langMeta.englishName}
+                </div>
+              </div>
+            </button>
+
+            <div className="rounded-2xl bg-[#E8F6EE] border border-[#BBE4CB] p-3 flex items-center gap-2.5">
+              <ShieldCheck className="w-5 h-5 text-[#17703D] shrink-0" />
+              <div>
+                <div className="text-xs font-black text-[#17703D]">
+                  {safetyCheckin
+                    ? `${pt.markedSafeLabel} ✓`
+                    : `${pt.selectDistrictLabel}: ${selectedDistrict?.name || ""}`}
+                </div>
+                <div className="text-[11px] text-[#2E6F4E]">
+                  {safetyCheckin
+                    ? new Date(safetyCheckin).toLocaleString()
+                    : ct.navGuides}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Explanatory Notice */}
+        <div className="rounded-2xl bg-white border border-[#D9E2EF] p-4 flex items-start gap-3 text-xs text-[#3B4C66]">
+          <Info className="w-5 h-5 text-[#0A3D91] shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            {isEn
+              ? "To prevent rumors during emergencies, incoming requests start as SENT, move to TEAM REVIEWING while district officers verify ground details, and then HELP DISPATCHED."
+              : "आपातकाल में अफवाह रोकने के लिए आपकी रिपोर्ट पहले नियंत्रण कक्ष जाती है, फिर अधिकारी जाँच करते हैं और राहत टीम भेजी जाती है।"}
+          </p>
+        </div>
+
+        {/* Reports List */}
+        {loading ? (
+          <div className="civic-card p-12 text-center space-y-2">
+            <div className="w-8 h-8 border-2 border-[#0A3D91] border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-xs font-semibold text-[#5A6B86]">
+              {isEn ? "Loading your submitted requests..." : "आपकी रिपोर्ट लोड हो रही हैं..."}
+            </p>
+          </div>
+        ) : combinedReports.length > 0 ? (
+          <div className="space-y-3">
+            {combinedReports.map((report) => {
+              const info = getStepInfo(report.status);
+              return (
+                <div key={report.id} className="civic-card p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6EEF9] pb-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-black text-[#0A3D91]">#{report.id}</span>
+                      <span className="text-xs font-extrabold uppercase bg-[#F4F7FC] text-[#0F1F3D] px-2.5 py-0.5 rounded-lg border border-[#D9E2EF]">
+                        {report.type.replace(/_/g, " ")}
+                      </span>
+                      <span className="text-xs text-[#5A6B86]">
+                        {new Date(report.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <span className={`text-xs font-extrabold px-3 py-1 rounded-full border ${info.badge}`}>
+                      {info.label}
                     </span>
                   </div>
 
-                  <span className={`text-[11px] font-bold px-2.5 py-1 rounded border uppercase tracking-wider ${badge.bg}`}>
-                    {badge.label}
-                  </span>
-                </div>
-
-                <p className="text-sm text-slate-200 leading-relaxed">
-                  {report.description}
-                </p>
-
-                <div className="bg-slate-950 p-3 rounded-lg border border-slate-800/80 text-xs space-y-1">
-                  <p className="text-slate-400">
-                    <strong>Status Meaning:</strong> {badge.desc}
+                  <p className="text-sm font-medium text-[#0F1F3D] leading-relaxed">
+                    {report.description}
                   </p>
-                  <p className="text-slate-500">
-                    Location: {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
-                  </p>
-                  {report.confidence_score !== undefined && (
-                    <p className="text-slate-500">
-                      AI Confidence Score: {(report.confidence_score * 100).toFixed(0)}%
-                    </p>
+
+                  {/* 3-Step Visual Progress Bar */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { s: 1, label: `1 · ${pt.statusSubmitted}` },
+                      { s: 2, label: `2 · ${pt.statusReview}` },
+                      { s: 3, label: `3 · ${pt.statusVerified}` },
+                    ].map((st) => {
+                      const done = info.step >= st.s;
+                      return (
+                        <div
+                          key={st.s}
+                          className={`py-1.5 px-2 rounded-xl text-center text-[11px] font-extrabold border ${
+                            done
+                              ? "bg-[#E8F6EE] text-[#17703D] border-[#17703D]"
+                              : "bg-[#F4F7FC] text-[#64748B] border-[#D9E2EF]"
+                          }`}
+                        >
+                          {done ? "✓ " : ""}
+                          {st.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5A6B86] bg-[#F8FAFD] p-3 rounded-xl border border-[#E6EEF9]">
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-[#0A3D91]" />
+                      {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
+                    </span>
+                    <span>{info.desc}</span>
+                  </div>
+
+                  {report.reviews && report.reviews.length > 0 && (
+                    <div className="rounded-xl bg-[#EBF2FB] border border-[#B6C7E0]/60 p-3 text-xs space-y-1">
+                      <span className="font-extrabold text-[#0A3D91] block">
+                        {isEn ? "Officer Remarks:" : "अधिकारी टिप्पणी:"}
+                      </span>
+                      {report.reviews.map((rev) => (
+                        <div key={rev.id} className="text-[#0F1F3D]">
+                          <strong>[{rev.decision}]</strong> {rev.notes || "Reviewed"}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-
-                {/* Officer Review Notes */}
-                {report.reviews && report.reviews.length > 0 && (
-                  <div className="bg-slate-950/90 border border-slate-800 p-3 rounded-lg space-y-1 text-xs">
-                    <span className="font-bold text-orange-400 block">
-                      {language === "en" ? "Officer Review Remarks:" : "समीक्षा अधिकारी की टिप्पणी:"}
-                    </span>
-                    {report.reviews.map((rev) => (
-                      <div key={rev.id} className="text-slate-300">
-                        <span className="font-semibold uppercase text-slate-400">[{rev.decision}]</span>: {rev.notes || "No notes"}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-12 text-center space-y-3">
-          <FileText className="w-10 h-10 text-slate-600 mx-auto" />
-          <h3 className="font-bold text-base text-white">
-            {language === "en" ? "No Incident Reports Submitted Yet" : "अभी तक कोई रिपोर्ट दर्ज नहीं की गई है"}
-          </h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            {language === "en"
-              ? "If you observe rising floodwaters, blocked roads, or fallen powerlines, you can report them to emergency teams."
-              : "यदि आप जलभराव, सड़क अवरोध या गिरे हुए बिजली के तार देखते हैं, तो आप तुरंत रिपोर्ट दर्ज कर सकते हैं।"}
-          </p>
-          <Link
-            href="/report"
-            className="inline-block bg-orange-600 hover:bg-orange-500 text-white font-bold px-4 py-2 rounded-lg text-xs transition"
-          >
-            {language === "en" ? "Submit First Report" : "पहली रिपोर्ट दर्ज करें"}
-          </Link>
-        </div>
-      )}
+              );
+            })}
+          </div>
+        ) : (
+          <div className="civic-card p-10 text-center space-y-3">
+            <FileText className="w-10 h-10 text-[#94A3B8] mx-auto" />
+            <h3 className="font-black text-base text-[#0F1F3D]">
+              {pt.noReportsYet}
+            </h3>
+            <Link
+              href="/report"
+              className="inline-flex items-center gap-1.5 civic-sos px-5 py-2.5 text-xs"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {ct.sosCta}
+            </Link>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

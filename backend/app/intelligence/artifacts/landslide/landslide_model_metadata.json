@@ -112,5 +112,7 @@
     "inventory": "NASA Global Landslide Catalog (GLC) & ISRO Landslide Atlas 2023",
     "terrain_criteria": "Geological Survey of India (GSI) National Landslide Susceptibility Mapping (NLSM)"
   },
-  "disclaimer": "Indicative susceptibility and dynamic risk calculated for early warning review. Not an official GSI declaration."
+  "disclaimer": "Indicative susceptibility and dynamic risk calculated for early warning review. Not an official GSI declaration.",
+  "validity": "DEMO_ONLY",
+  "validity_note": "Trained on synthetic terrain (np.random.uniform ranges) with zone-determined labels; metrics of 1.0 are an artifact. Do not cite."
 }

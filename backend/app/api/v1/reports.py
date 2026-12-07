@@ -1,5 +1,6 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, UploadFile, File, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, Depends, Header, Query, Request, UploadFile, File, BackgroundTasks, HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -15,6 +16,8 @@ from app.schemas.report import (
 from app.api.deps import get_current_user, require_current_user
 from app.services.report_service import report_service
 from app.core.roles import Role
+from app.core.rate_limit import report_submit_limiter, media_upload_limiter, get_client_ip
+from app.core.security import create_report_upload_token
 from app.core.exceptions import PermissionDeniedException, EntityNotFoundException
 
 router = APIRouter(prefix="/reports", tags=["Incident Reporting"])
@@ -24,17 +27,26 @@ router = APIRouter(prefix="/reports", tags=["Incident Reporting"])
 async def submit_incident_report(
     report_in: CitizenReportCreate,
     background_tasks: BackgroundTasks,
+    request: Request,
     current_user: Optional[User] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Submits a new citizen hazard report.
-    - Initial status set immediately to SUBMITTED.
-    - Resolves geographic district containment.
-    - Response returns immediately without blocking on expensive ML/sensor fetches.
-    - Background worker handles duplicate detection and sensor corroboration asynchronously.
+    - Enforces per-client submission rate limiting.
+    - Resolves geographic district containment (rejects invalid/orphaned coords).
+    - Issues short-lived scoped upload_token for anonymous creator attachments.
     """
-    return await report_service.submit_report(
+    client_ip = get_client_ip(request)
+    wait = report_submit_limiter.check_and_consume(client_ip)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many incident reports submitted. Please try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+
+    report = await report_service.submit_report(
         db=db,
         user=current_user,
         type=report_in.type,
@@ -43,27 +55,70 @@ async def submit_incident_report(
         longitude=report_in.longitude,
         background_tasks=background_tasks,
     )
+    out = CitizenReportOut.model_validate(report)
+    if current_user is None:
+        out.upload_token = create_report_upload_token(report.id)
+    return out
 
 
 @router.post("/{report_id}/media", response_model=ReportMediaOut, status_code=status.HTTP_201_CREATED)
 async def upload_report_attachment(
     report_id: int,
+    request: Request,
     file: UploadFile = File(..., description="Image, video, or PDF attachment"),
+    x_upload_token: Optional[str] = Header(default=None, alias="X-Upload-Token"),
+    upload_token: Optional[str] = Query(default=None),
     current_user: Optional[User] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Uploads supporting media proof to an existing incident report.
-    - Validates file size (max 10MB).
-    - Validates MIME type (JPEG, PNG, WebP, GIF, MP4, PDF).
-    - Stores file in persistent volume directory.
-    - Recalculates confidence score upon attachment.
+    Requires authenticated owner/jurisdiction officer OR scoped creator upload_token.
     """
+    client_ip = get_client_ip(request)
+    wait = media_upload_limiter.check_and_consume(client_ip)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Upload rate limit exceeded. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+
     return await report_service.upload_report_media(
         db=db,
         user=current_user,
         report_id=report_id,
         file=file,
+        upload_token=x_upload_token or upload_token,
+    )
+
+
+@router.get("/{report_id}/media/{media_id}")
+async def download_report_attachment(
+    report_id: int,
+    media_id: int,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Serves attached incident media under strict access control:
+    - VERIFIED reports: public view
+    - Unverified/rejected reports: report owner or authorized district/state/system officer only.
+    """
+    media, safe_path = await report_service.get_report_media_for_access(
+        db=db,
+        user=current_user,
+        report_id=report_id,
+        media_id=media_id,
+    )
+    return FileResponse(
+        path=str(safe_path),
+        media_type=media.content_type,
+        filename=media.file_name or safe_path.name,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

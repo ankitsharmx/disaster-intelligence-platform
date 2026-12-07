@@ -14,6 +14,7 @@ from app.core.exceptions import (
 )
 from app.db.session import get_db
 from app.models.user import User
+from app.models.revoked_token import RevokedToken
 from app.models.geography import District
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
@@ -32,6 +33,15 @@ async def get_current_user(
             detail="Invalid or expired access token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    jti = payload.get("jti")
+    if jti:
+        revoked = await db.execute(select(RevokedToken).filter(RevokedToken.jti == str(jti)))
+        if revoked.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Access token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     user_id = payload.get("sub")
     if not user_id:
         return None

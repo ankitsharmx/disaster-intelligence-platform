@@ -4,101 +4,108 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ShieldAlert,
   LayoutDashboard,
   CheckSquare,
   Send,
   Map,
   History,
-  Radio,
   UserCheck,
-  LogOut,
-  ChevronDown,
-  Building2,
   Cpu,
+  LogOut,
+  AlertOctagon,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, getWsBase, PORTAL_MODE } from "@/lib/api";
+import { BrandMark } from "@/components/icons";
 
-const PRESET_ACCOUNTS = [
-  {
-    role: "District Officer (Mumbai)",
-    email: "officer_mumbai@disastermgmt.gov",
-    password: "Officer@123456",
-    badge: "District 2 (Mumbai Suburban)",
-  },
-  {
-    role: "District Officer (Pune)",
-    email: "officer_pune@disastermgmt.gov",
-    password: "Officer@123456",
-    badge: "District 4 (Pune)",
-  },
-  {
-    role: "State Administrator",
-    email: "state_admin_mh@disastermgmt.gov",
-    password: "StateAdmin@123456",
-    badge: "State 1 (Maharashtra)",
-  },
-  {
-    role: "System Administrator",
-    email: "admin@disastermgmt.gov",
-    password: "Admin@123456",
-    badge: "Global / All Districts",
-  },
-];
+const ALLOWED_OFFICER_ROLES = new Set(["district_officer", "state_admin", "system_admin"]);
+
+interface AuthenticatedOfficer {
+  email: string;
+  role: string;
+  assigned_district_id?: number | null;
+  assigned_state_id?: number | null;
+}
+
+type AuthState = "checking" | "unauthenticated" | "forbidden_citizen" | "authenticated";
 
 export default function OfficerLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [wsConnected, setWsConnected] = useState<boolean>(false);
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("officer_mumbai@disastermgmt.gov");
-  const [loginPassword, setLoginPassword] = useState("Officer@123456");
-  const [authError, setAuthError] = useState<string | null>(null);
+  const isAdminPortal = PORTAL_MODE === "admin";
 
-  // Auto-login or verify current token on mount
+  const [authState, setAuthState] = useState<AuthState>("checking");
+  const [currentUser, setCurrentUser] = useState<AuthenticatedOfficer | null>(null);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Verify existing token strictly against /auth/me + /officer/metrics (never auto-login)
   useEffect(() => {
-    async function initAuth() {
+    if (!isAdminPortal) return;
+
+    let cancelled = false;
+    async function verifySession() {
       const token = api.getToken();
       if (!token) {
-        // Auto-login with default demo officer (Mumbai) for seamless review
-        try {
-          const res = await api.login("officer_mumbai@disastermgmt.gov", "Officer@123456");
-          setCurrentUser(res);
-        } catch {
-          // Keep modal available
-        }
-      } else {
-        try {
-          const metrics = await api.getOfficerMetrics();
-          setCurrentUser({
-            role: metrics.jurisdiction.role,
-            assigned_district_id: metrics.jurisdiction.assigned_district_id,
-            email: "officer_mumbai@disastermgmt.gov",
-          });
-        } catch {
-          // Token might be citizen token or expired, re-login demo officer
-          try {
-            const res = await api.login("officer_mumbai@disastermgmt.gov", "Officer@123456");
-            setCurrentUser(res);
-          } catch {
-            api.setToken(null);
+        if (!cancelled) setAuthState("unauthenticated");
+        return;
+      }
+
+      try {
+        const me = await api.getMe();
+        const role = String(me?.role || "").toLowerCase();
+        if (!ALLOWED_OFFICER_ROLES.has(role)) {
+          api.setToken(null);
+          if (!cancelled) {
+            setCurrentUser(null);
+            setAuthError("Access Denied: Citizen accounts are prohibited from accessing the Government Admin Portal.");
+            setAuthState("forbidden_citizen");
           }
+          return;
+        }
+
+        const metrics = await api.getOfficerMetrics();
+        if (!cancelled) {
+          setCurrentUser({
+            email: me?.email || "Authenticated Officer",
+            role: metrics?.jurisdiction?.role || role,
+            assigned_district_id: metrics?.jurisdiction?.assigned_district_id,
+            assigned_state_id: metrics?.jurisdiction?.assigned_state_id,
+          });
+          setAuthError(null);
+          setAuthState("authenticated");
+        }
+      } catch {
+        api.setToken(null);
+        if (!cancelled) {
+          setCurrentUser(null);
+          setAuthState("unauthenticated");
         }
       }
     }
-    initAuth();
-  }, []);
 
-  // Connect WebSocket for Real-Time Dashboard Updates
+    verifySession();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminPortal]);
+
+  // Connect authenticated Officer WebSocket ONLY after officer role is verified
   useEffect(() => {
+    if (!isAdminPortal || authState !== "authenticated") {
+      setWsConnected(false);
+      return;
+    }
+
+    const token = api.getToken();
+    if (!token) return;
+
     let ws: WebSocket | null = null;
-    let pingInterval: any = null;
+    let pingInterval: ReturnType<typeof setInterval> | null = null;
 
     try {
-      const wsUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1")
-        .replace("http://", "ws://")
-        .replace("https://", "wss://") + "/officer/ws";
-
+      const wsUrl = `${getWsBase()}/api/v1/officer/ws?token=${encodeURIComponent(token)}`;
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
@@ -114,7 +121,6 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
         if (event.data === "pong") return;
         try {
           const msg = JSON.parse(event.data);
-          // Dispatch custom event to notify current officer views
           window.dispatchEvent(new CustomEvent("officer_ws_message", { detail: msg }));
         } catch {
           // ignore non-json
@@ -137,32 +143,151 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
       if (pingInterval) clearInterval(pingInterval);
       if (ws) ws.close();
     };
-  }, []);
+  }, [isAdminPortal, authState]);
 
-  const handleManualLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setSubmitting(true);
     try {
-      const res = await api.login(loginEmail, loginPassword);
-      setCurrentUser(res);
-      setLoginModalOpen(false);
-      window.location.reload();
-    } catch (err: any) {
-      setAuthError(err.message || "Authentication failed.");
+      const res = await api.login(loginEmail.trim(), loginPassword);
+      const role = String(res?.role || "").toLowerCase();
+      if (!ALLOWED_OFFICER_ROLES.has(role)) {
+        api.setToken(null);
+        setCurrentUser(null);
+        setAuthState("forbidden_citizen");
+        setAuthError(
+          "Access Denied: Citizen credentials cannot open the Government/Admin Portal. District Officer, State Admin, or System Admin credentials are required."
+        );
+        return;
+      }
+
+      const metrics = await api.getOfficerMetrics();
+      setCurrentUser({
+        email: res.email || loginEmail.trim(),
+        role: metrics?.jurisdiction?.role || role,
+        assigned_district_id: metrics?.jurisdiction?.assigned_district_id,
+        assigned_state_id: metrics?.jurisdiction?.assigned_state_id,
+      });
+      setLoginPassword("");
+      setAuthState("authenticated");
+    } catch (err: unknown) {
+      api.setToken(null);
+      setAuthError(err instanceof Error ? err.message : "Authentication failed.");
+      setAuthState("unauthenticated");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleSelectPreset = async (preset: typeof PRESET_ACCOUNTS[0]) => {
+  const handleLogout = () => {
+    void api.logout();
+    setCurrentUser(null);
+    setWsConnected(false);
+    setLoginPassword("");
     setAuthError(null);
-    try {
-      const res = await api.login(preset.email, preset.password);
-      setCurrentUser(res);
-      setLoginModalOpen(false);
-      window.location.reload();
-    } catch (err: any) {
-      setAuthError(err.message || "Failed to switch role.");
-    }
+    setAuthState("unauthenticated");
   };
+
+  // Hard block if ever reached outside the dedicated Admin Portal port/mode
+  if (!isAdminPortal) {
+    return (
+      <div className="max-w-lg mx-auto mt-12 bg-slate-900 border border-red-900/70 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
+        <div className="w-12 h-12 rounded-full bg-red-950 border border-red-800 flex items-center justify-center mx-auto text-red-400">
+          <AlertOctagon className="w-6 h-6" />
+        </div>
+        <h1 className="text-xl font-bold text-white">403 — Access Forbidden</h1>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          The Government &amp; Officer Admin Portal cannot be accessed from the Citizen Portal. Authorized emergency personnel must sign in on the dedicated Admin Portal.
+        </p>
+      </div>
+    );
+  }
+
+  // Neutral loading screen while checking existing JWT before any child view renders
+  if (authState === "checking") {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-9 h-9 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-slate-400 font-medium">Verifying official credentials &amp; jurisdiction...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Strict Officer / Admin Sign-In Gate (citizens & anonymous users blocked from all admin views)
+  if (authState !== "authenticated" || !currentUser) {
+    return (
+      <div className="max-w-md mx-auto mt-10 bg-[#12151a] border border-[#2a3039] rounded-lg p-7 space-y-5 shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-[#2a3039] pb-4">
+          <BrandMark size={36} />
+          <div>
+            <h1 className="text-base font-bold text-white tracking-wide">
+              Government Command Sign In
+            </h1>
+            <p className="text-xs text-[#8590a0]">
+              Restricted to District Officers, State Admins &amp; System Admins
+            </p>
+          </div>
+        </div>
+
+        {authError && (
+          <div className="bg-red-950/60 border border-red-800 p-3 rounded-lg text-xs text-red-200 flex items-start gap-2">
+            <AlertOctagon className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span>{authError}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="officer-login-email" className="text-xs font-semibold text-slate-300 block">
+              Official Email
+            </label>
+            <input
+              id="officer-login-email"
+              type="email"
+              required
+              autoComplete="username"
+              placeholder="officer@disastermgmt.gov"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              className="w-full h-10 bg-[#0b0d11] border border-[#2a3039] rounded-lg px-3 text-xs text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="officer-login-password" className="text-xs font-semibold text-slate-300 block">
+              Password
+            </label>
+            <input
+              id="officer-login-password"
+              type="password"
+              required
+              autoComplete="current-password"
+              placeholder="Enter official password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              className="w-full h-10 bg-[#0b0d11] border border-[#2a3039] rounded-lg px-3 text-xs text-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full h-10 bg-orange-700 hover:bg-orange-600 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition flex items-center justify-center gap-2"
+          >
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>{submitting ? "Authenticating..." : "Authenticate & Enter Command Center"}</span>
+          </button>
+        </form>
+
+        <p className="text-[11px] text-[#8590a0] text-center leading-relaxed">
+          Citizen accounts are strictly blocked at both API and portal layers. Unauthorized access attempts are logged in the security audit ledger.
+        </p>
+      </div>
+    );
+  }
 
   const tabs = [
     { href: "/officer", label: "Dashboard Overview", icon: LayoutDashboard },
@@ -170,67 +295,64 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
     { href: "/officer/alerts/new", label: "Alert Composer", icon: Send },
     { href: "/officer/map", label: "Operational Map", icon: Map },
     { href: "/officer/intelligence", label: "Risk & ML Engine", icon: Cpu },
+    { href: "/officer/response", label: "Response Planner", icon: Map },
     { href: "/officer/audit", label: "Audit Trail", icon: History },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Officer Command Center Header Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md">
-        <div className="flex items-center gap-3">
-          <div className="bg-indigo-600 p-2.5 rounded-xl text-white shadow-sm">
-            <ShieldAlert className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-black text-white tracking-tight">
+    <div className="space-y-5">
+      {/* Officer Command Center Header Bar (Aligned Govt Tool Header) */}
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandMark size={34} className="shrink-0" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-sm sm:text-base font-bold text-white tracking-[0.06em]">
                 INCIDENT RESPONSE COMMAND CENTER
               </h1>
-              <span className="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded uppercase font-bold">
-                {currentUser?.role ? currentUser.role.replace("_", " ") : "GOVT PORTAL"}
+              <span className="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded uppercase font-bold tracking-wider">
+                {currentUser.role.replace(/_/g, " ")}
               </span>
             </div>
-            <p className="text-xs text-slate-400">
-              Authorized emergency review, verification decisions & operational geo-targeting
+            <p className="text-xs text-[#8590a0] truncate mt-0.5">
+              Signed in as <strong className="text-slate-200">{currentUser.email}</strong> &middot; Operational geo-targeting &amp; verification
             </p>
           </div>
         </div>
 
-        {/* Status, Jurisdiction & Switch Account */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* WebSocket Real-time Indicator */}
-          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 text-xs">
-            <Radio className={`w-3.5 h-3.5 ${wsConnected ? "text-emerald-400 animate-pulse" : "text-slate-500"}`} />
-            <span className={wsConnected ? "text-emerald-400 font-semibold" : "text-slate-400"}>
+        {/* Aligned Status, Jurisdiction & Sign Out Controls */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="h-9 flex items-center gap-2 bg-[#0b0d11] px-3 rounded-lg border border-[#2a3039] text-xs whitespace-nowrap">
+            <span className={`live-dot ${wsConnected ? "" : "off"}`} />
+            <span className={wsConnected ? "text-emerald-400 font-semibold" : "text-[#8590a0]"}>
               {wsConnected ? "Live Sync Active" : "Polling Sync"}
             </span>
           </div>
 
-          {/* Current Jurisdiction Tag */}
-          <div className="bg-slate-950 px-3 py-1 rounded-lg border border-slate-800 text-xs text-slate-300">
-            <span className="text-slate-500 mr-1">Jurisdiction:</span>
+          <div className="h-9 flex items-center bg-[#0b0d11] px-3 rounded-lg border border-[#2a3039] text-xs text-slate-300 whitespace-nowrap tabular-nums">
+            <span className="text-[#8590a0] mr-1.5">Jurisdiction:</span>
             <strong className="text-orange-400">
-              {currentUser?.assigned_district_id
+              {currentUser.assigned_district_id
                 ? `District #${currentUser.assigned_district_id}`
-                : currentUser?.assigned_state_id
+                : currentUser.assigned_state_id
                 ? `State #${currentUser.assigned_state_id}`
                 : "Global Command"}
             </strong>
           </div>
 
-          {/* Switch Role Button */}
           <button
-            onClick={() => setLoginModalOpen(true)}
-            className="bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700 font-semibold px-3 py-1 rounded-lg text-xs flex items-center gap-1.5 transition"
+            type="button"
+            onClick={handleLogout}
+            className="h-9 bg-[#1a1e25] hover:bg-red-950/70 text-slate-200 hover:text-red-200 border border-[#2a3039] hover:border-red-800 font-semibold px-3 rounded-lg text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition"
           >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Switch Role / Account</span>
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>Sign Out</span>
           </button>
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs */}
-      <div className="border-b border-slate-800 flex overflow-x-auto gap-2 text-xs">
+      {/* Sub-Navigation Tabs (Crisp Aligned Tool Bar) */}
+      <nav aria-label="Officer Command Modules" className="border-b border-[#2a3039] flex overflow-x-auto gap-1 text-xs">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = pathname === tab.href;
@@ -238,103 +360,21 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex items-center gap-2 px-4 py-2.5 font-bold whitespace-nowrap border-b-2 transition ${
+              className={`h-10 inline-flex items-center gap-2 px-3.5 font-semibold whitespace-nowrap border-b-2 transition ${
                 isActive
-                  ? "border-orange-500 text-orange-400 bg-slate-900/60"
-                  : "border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                  ? "border-orange-500 text-orange-400 bg-[#12151a] rounded-t-md"
+                  : "border-transparent text-[#8590a0] hover:text-slate-100 hover:border-[#2a3039]"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span>{tab.label}</span>
             </Link>
           );
         })}
-      </div>
+      </nav>
 
       {/* Page Content */}
       <div>{children}</div>
-
-      {/* Switch Role / Login Modal */}
-      {loginModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-indigo-400" />
-                <span>Switch Officer / Administrator Role</span>
-              </h3>
-              <button
-                onClick={() => setLoginModalOpen(false)}
-                className="text-slate-400 hover:text-white font-bold text-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-400">
-              Select one of the pre-seeded officer roles to test backend district jurisdiction enforcement:
-            </p>
-
-            {authError && (
-              <div className="bg-red-950/50 border border-red-800 p-2.5 rounded text-xs text-red-300">
-                {authError}
-              </div>
-            )}
-
-            {/* Presets */}
-            <div className="space-y-2">
-              {PRESET_ACCOUNTS.map((preset) => (
-                <button
-                  key={preset.email}
-                  onClick={() => handleSelectPreset(preset)}
-                  className="w-full text-left bg-slate-950 hover:bg-indigo-950/40 p-3 rounded-lg border border-slate-800 hover:border-indigo-600 transition flex items-center justify-between"
-                >
-                  <div>
-                    <span className="font-bold text-xs text-white block">
-                      {preset.role}
-                    </span>
-                    <span className="text-[11px] text-slate-400 block">
-                      {preset.email}
-                    </span>
-                  </div>
-                  <span className="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded border border-slate-700 font-semibold">
-                    {preset.badge}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {/* Custom Credentials Form */}
-            <form onSubmit={handleManualLogin} className="space-y-3 pt-2 border-t border-slate-800">
-              <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                Or Login with Custom Credentials:
-              </span>
-              <div className="space-y-2">
-                <input
-                  type="email"
-                  placeholder="Officer Email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-white"
-                />
-                <input
-                  type="password"
-                  placeholder="Password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-white"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded text-xs transition"
-              >
-                Authenticate & Switch Session
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

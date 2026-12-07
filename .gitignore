@@ -14,8 +14,9 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+!frontend/src/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -33,19 +34,33 @@ htmlcov/
 .env
 *.env.local
 
+# Local databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
 # IDEs
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# Docker
+# Logs & Test Reports
+*.log
 *.docker.log
+playwright-report/
+test-results/
 
-# Node (for future frontend)
+# Node / Next.js build outputs
 node_modules/
 .next/
+.next-admin/
+.next-mobile/
 out/
+*.tsbuildinfo
 
 # Media and Uploads
 backend/data/uploads/*

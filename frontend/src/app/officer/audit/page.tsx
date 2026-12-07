@@ -1,16 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import {
   History,
-  Filter,
-  Search,
   RefreshCw,
-  Eye,
-  X,
   FileCode,
-  ShieldCheck,
-  User,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -24,7 +19,7 @@ export default function AuditTrailPage() {
   const [actorFilter, setActorFilter] = useState<string>("");
   const [selectedEvent, setSelectedEvent] = useState<any | null>(null);
 
-  const fetchAuditEvents = async () => {
+  const fetchAuditEvents = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -38,33 +33,32 @@ export default function AuditTrailPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [actionFilter, actorFilter]);
 
   useEffect(() => {
     fetchAuditEvents();
-  }, [actionFilter]);
+  }, [fetchAuditEvents]);
 
   return (
     <div className="space-y-5">
       {/* Header and Filter Controls */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <History className="w-5 h-5 text-indigo-400" />
+          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <History className="w-5 h-5 text-indigo-400 shrink-0" />
             <span>Immutable Administrative Audit Trail</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#8590a0] mt-0.5">
             Compliance and accountability records for all incident reviews, alert broadcasts, and user actions
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Action Filter */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <select
             aria-label="Filter Audit Logs by Action"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            className="bg-slate-950 text-xs text-slate-200 border border-slate-800 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-semibold"
+            className="h-9 bg-[#0b0d11] text-xs text-slate-200 border border-[#2a3039] rounded-lg px-3 focus:outline-none focus:ring-1 focus:ring-orange-500 font-medium"
           >
             <option value="">All Actions</option>
             <option value="report_decision_verified">Verified Reports</option>
@@ -76,21 +70,22 @@ export default function AuditTrailPage() {
             <option value="report_submitted">Citizen Submissions</option>
           </select>
 
-          {/* Actor Filter Input */}
           <input
+            aria-label="Filter by actor email"
             type="text"
             placeholder="Filter by actor email..."
             value={actorFilter}
             onChange={(e) => setActorFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && fetchAuditEvents()}
-            className="bg-slate-950 text-xs text-slate-200 border border-slate-800 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="h-9 bg-[#0b0d11] text-xs text-slate-200 border border-[#2a3039] rounded-lg px-3 focus:outline-none focus:ring-1 focus:ring-orange-500"
           />
 
           <button
+            type="button"
             onClick={fetchAuditEvents}
-            className="text-xs bg-slate-950 hover:bg-slate-850 text-slate-300 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+            className="h-9 text-xs bg-[#0b0d11] hover:bg-[#1a1e25] text-slate-200 border border-[#2a3039] px-3.5 rounded-lg inline-flex items-center gap-1.5 font-semibold whitespace-nowrap transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? "animate-spin" : ""}`} />
             <span>Search</span>
           </button>
         </div>
@@ -103,20 +98,20 @@ export default function AuditTrailPage() {
       )}
 
       {/* Events Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300">
-            <thead className="bg-slate-950 text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800">
+      <div className="bg-[#12151a] border border-[#2a3039] rounded-lg overflow-hidden shadow-sm">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable audit trail table">
+          <table className="w-full text-left text-xs text-slate-300 border-collapse">
+            <thead className="bg-[#0b0d11] text-[#8590a0] text-[11px] font-bold uppercase tracking-wider border-b border-[#2a3039]">
               <tr>
-                <th className="py-3 px-4">Log ID</th>
-                <th className="py-3 px-4">Action</th>
-                <th className="py-3 px-4">Actor</th>
-                <th className="py-3 px-4">Affected Record</th>
-                <th className="py-3 px-4">Timestamp</th>
-                <th className="py-3 px-4 text-right">Details</th>
+                <th className="py-3 px-4 whitespace-nowrap">Log ID</th>
+                <th className="py-3 px-4 whitespace-nowrap">Action</th>
+                <th className="py-3 px-4 whitespace-nowrap">Actor</th>
+                <th className="py-3 px-4 whitespace-nowrap">Affected Record</th>
+                <th className="py-3 px-4 whitespace-nowrap">Timestamp</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[#232831]">
               {loading ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
@@ -126,26 +121,29 @@ export default function AuditTrailPage() {
                 </tr>
               ) : events.length > 0 ? (
                 events.map((evt) => (
-                  <tr key={evt.id} className="hover:bg-slate-850/60 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-400">#{evt.id}</td>
-                    <td className="py-3 px-4">
+                  <tr key={evt.id} className="hover:bg-[#1a1e25] transition align-middle">
+                    <td className="py-3 px-4 font-mono font-bold text-[#8590a0] tabular-nums whitespace-nowrap">
+                      #{evt.id}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <span className="font-bold text-indigo-300 bg-indigo-950/60 border border-indigo-800/80 px-2 py-0.5 rounded text-[11px]">
                         {evt.action.replace(/_/g, " ").toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-200">
+                    <td className="py-3 px-4 font-medium text-slate-200 whitespace-nowrap">
                       {evt.actor}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
+                    <td className="py-3 px-4 font-mono text-[11px] text-[#8590a0] tabular-nums whitespace-nowrap">
                       {evt.affected_record}
                     </td>
-                    <td className="py-3 px-4 text-slate-400 text-[11px]">
+                    <td className="py-3 px-4 text-[#8590a0] text-[11px] tabular-nums whitespace-nowrap">
                       {new Date(evt.timestamp).toLocaleString()}
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
                       <button
+                        type="button"
                         onClick={() => setSelectedEvent(evt)}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded text-xs transition"
+                        className="h-8 bg-[#1a1e25] hover:bg-slate-700 border border-[#2a3039] text-slate-200 px-3 rounded text-xs font-medium transition"
                       >
                         Inspect
                       </button>
@@ -154,7 +152,7 @@ export default function AuditTrailPage() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-[#8590a0]">
                     No audit records match the current filters.
                   </td>
                 </tr>
@@ -176,10 +174,12 @@ export default function AuditTrailPage() {
                 </span>
               </div>
               <button
+                type="button"
+                aria-label="Close audit detail"
                 onClick={() => setSelectedEvent(null)}
-                className="text-slate-400 hover:text-white font-bold text-sm"
+                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-[#1a1e25] transition"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 

@@ -1,87 +1,292 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  FilePlus2,
-  AlertTriangle,
-  PhoneCall,
+  AlertCircle,
   CheckCircle2,
   Compass,
+  FilePlus2,
+  MessageSquare,
+  Mic,
+  PhoneCall,
+  RefreshCw,
+  ShieldCheck,
   Upload,
-  AlertCircle,
+  WifiOff,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { api } from "@/lib/api";
+import { getCitizenText, getLanguageMeta, getPageText } from "@/lib/i18n";
 
-const INCIDENT_TYPES = [
-  { id: "flood", label: "Flood / Severe Waterlogging", labelHi: "बाढ़ / गंभीर जलभराव", icon: "🌊" },
-  { id: "fire", label: "Fire / Smoke Outbreak", labelHi: "आग / धुआं का प्रकोप", icon: "🔥" },
-  { id: "landslide", label: "Landslide / Rockfall", labelHi: "भूस्खलन / चट्टान खिसकना", icon: "⛰️" },
-  { id: "blocked_road", label: "Blocked Road / Fallen Tree", labelHi: "सड़क अवरोध / गिरा हुआ पेड़", icon: "🚧" },
-  { id: "infrastructure", label: "Damaged Bridge / Building", labelHi: "पुल या इमारत की क्षति", icon: "🏚️" },
-  { id: "other", label: "Other Hazard / Emergency", labelHi: "अन्य आपातकालीन स्थिति", icon: "⚠️" },
+const OFFLINE_QUEUE_KEY = "cap_offline_report_queue";
+const GUEST_REPORTS_KEY = "cap_guest_submitted_reports";
+
+interface QueuedReport {
+  id: string;
+  type: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  queuedAt: string;
+}
+
+const HELP_TILES = [
+  {
+    id: "medical_emergency",
+    emoji: "🚑",
+    en: "Injury / Medical",
+    hi: "चोट / बीमारी",
+    presetEn: "Urgent medical help or ambulance required at this location.",
+    presetHi: "इस स्थान पर तुरंत चिकित्सा सहायता या एम्बुलेंस की आवश्यकता है।",
+  },
+  {
+    id: "flood",
+    emoji: "🌊",
+    en: "Trapped in Flood",
+    hi: "फँसे हुए हैं",
+    presetEn: "People trapped by rising floodwater and need boat/rescue evacuation.",
+    presetHi: "बाढ़ के पानी में लोग फँसे हुए हैं, तुरंत बचाव दल या नाव भेजें।",
+  },
+  {
+    id: "fire",
+    emoji: "🔥",
+    en: "Fire Outbreak",
+    hi: "आग लगी है",
+    presetEn: "Active fire/smoke hazard reported near residential area.",
+    presetHi: "यहाँ आग लगने की घटना हुई है, तुरंत फायर ब्रिगेड भेजें।",
+  },
+  {
+    id: "supply_shortage",
+    emoji: "🍞",
+    en: "Need Food & Water",
+    hi: "खाना-पानी चाहिए",
+    presetEn: "Stranded families need drinking water and food packets.",
+    presetHi: "फँसे हुए परिवारों को पीने का पानी और भोजन की आवश्यकता है।",
+  },
+  {
+    id: "shelter_needed",
+    emoji: "🏠",
+    en: "Need Safe Shelter",
+    hi: "रहने की जगह",
+    presetEn: "Home damaged or flooded; immediate safe shelter space needed.",
+    presetHi: "घर सुरक्षित नहीं है, परिवार के लिए राहत शिविर में जगह चाहिए।",
+  },
+  {
+    id: "missing_person",
+    emoji: "🔍",
+    en: "Missing Person",
+    hi: "कोई लापता है",
+    presetEn: "Family member separated during emergency; assistance needed to locate.",
+    presetHi: "आपात स्थिति में परिवार का सदस्य बिछड़ गया है, खोजने में मदद करें।",
+  },
+  {
+    id: "blocked_road",
+    emoji: "⚡",
+    en: "Power / Road Down",
+    hi: "बिजली / सड़क खराब",
+    presetEn: "Downed electric wire, fallen tree, or blocked access road.",
+    presetHi: "बिजली का तार टूटा है या मुख्य रास्ता अवरुद्ध हो गया है।",
+  },
+  {
+    id: "other",
+    emoji: "📢",
+    en: "Something Else",
+    hi: "कुछ और",
+    presetEn: "Emergency situation requiring district control room attention.",
+    presetHi: "यहाँ आपातकालीन सहायता की आवश्यकता है।",
+  },
 ];
 
 export default function ReportPage() {
-  const { selectedDistrict, language } = useApp();
+  const { selectedDistrict, locale, userLocation, isLiveGps, toggleLiveGps, setManualLocation } = useApp();
+  const isEn = locale === "en";
+  const ct = getCitizenText(locale);
+  const pt = getPageText(locale);
+
+  const helpLabelById: Record<string, string> = {
+    medical_emergency: pt.helpMedical,
+    flood: pt.helpFlood,
+    fire: pt.helpFire,
+    supply_shortage: pt.helpFood,
+    shelter_needed: pt.helpShelter,
+    missing_person: pt.helpMissing,
+    blocked_road: pt.helpPower,
+    other: pt.helpOther,
+  };
 
   const [type, setType] = useState<string>("flood");
-  const [description, setDescription] = useState<string>("");
-  const [latitude, setLatitude] = useState<number>(selectedDistrict ? selectedDistrict.center_lat : 18.96);
-  const [longitude, setLongitude] = useState<number>(selectedDistrict ? selectedDistrict.center_lon : 72.83);
-  const [locationMethod, setLocationMethod] = useState<"gps" | "manual">("manual");
+  const [description, setDescription] = useState<string>(
+    isEn ? HELP_TILES[1].presetEn : HELP_TILES[1].presetHi
+  );
+  const [latitude, setLatitude] = useState<number>(userLocation?.lat ?? selectedDistrict?.center_lat ?? 18.96);
+  const [longitude, setLongitude] = useState<number>(userLocation?.lon ?? selectedDistrict?.center_lon ?? 72.83);
+  const [locationMethod, setLocationMethod] = useState<"gps" | "manual">(userLocation ? "gps" : "manual");
   const [file, setFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [listeningNote, setListeningNote] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [submissionSuccess, setSubmissionSuccess] = useState<boolean>(false);
-  const [_createdReportId, setCreatedReportId] = useState<number | null>(null);
+  const [submissionSuccess, setSubmissionSuccess] = useState(false);
+  const [createdReport, setCreatedReport] = useState<{ id: number; status: string } | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<QueuedReport[]>([]);
+  const [queuedNotice, setQueuedNotice] = useState<string | null>(null);
+  const [syncingQueue, setSyncingQueue] = useState(false);
 
-  // Capture Browser Geolocation
-  const handleCaptureGPS = () => {
-    if (!navigator.geolocation) {
-      setFormError("Geolocation is not supported by your browser. Please enter coordinates manually.");
+  useEffect(() => {
+    if (userLocation) {
+      setLatitude(Number(userLocation.lat.toFixed(5)));
+      setLongitude(Number(userLocation.lon.toFixed(5)));
+      setLocationMethod("gps");
       return;
     }
+    if (selectedDistrict && locationMethod === "manual") {
+      setLatitude(Number(selectedDistrict.center_lat.toFixed(5)));
+      setLongitude(Number(selectedDistrict.center_lon.toFixed(5)));
+    }
+  }, [userLocation, selectedDistrict, locationMethod]);
 
+  const loadQueue = () => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      setOfflineQueue(raw ? JSON.parse(raw) : []);
+    } catch {
+      setOfflineQueue([]);
+    }
+  };
+
+  const saveQueue = (q: QueuedReport[]) => {
+    setOfflineQueue(q);
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(q));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const syncOfflineReports = async () => {
+    let q: QueuedReport[] = [];
+    try {
+      q = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
+    } catch {
+      return;
+    }
+    if (!q.length || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+    setSyncingQueue(true);
+    const remaining: QueuedReport[] = [];
+    let syncedCount = 0;
+    for (const item of q) {
+      try {
+        await api.submitReport({
+          type: item.type,
+          description: item.description,
+          latitude: item.latitude,
+          longitude: item.longitude,
+        });
+        syncedCount += 1;
+      } catch {
+        remaining.push(item);
+      }
+    }
+    saveQueue(remaining);
+    setSyncingQueue(false);
+    if (syncedCount > 0) {
+      setQueuedNotice(
+        isEn
+          ? `Synced ${syncedCount} offline request(s) to district control room.`
+          : `${syncedCount} ऑफ़लाइन मदद अनुरोध नियंत्रण कक्ष को भेज दिए गए हैं।`
+      );
+    }
+  };
+
+  useEffect(() => {
+    loadQueue();
+    const onOnline = () => {
+      syncOfflineReports();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSelectTile = (tile: (typeof HELP_TILES)[number]) => {
+    setType(tile.id);
+    setDescription(isEn ? tile.presetEn : tile.presetHi);
+    setSubmissionSuccess(false);
+    setFormError(null);
+  };
+
+  const handleCaptureGPS = () => {
+    if (!navigator.geolocation) {
+      setFormError(
+        isEn
+          ? "GPS not supported in this browser; please enter coordinates."
+          : "इस ब्राउज़र में GPS उपलब्ध नहीं है; कृपया निर्देशांक दर्ज करें।"
+      );
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLatitude(parseFloat(pos.coords.latitude.toFixed(5)));
-        setLongitude(parseFloat(pos.coords.longitude.toFixed(5)));
+        const lat = parseFloat(pos.coords.latitude.toFixed(5));
+        const lon = parseFloat(pos.coords.longitude.toFixed(5));
+        setLatitude(lat);
+        setLongitude(lon);
+        setManualLocation(lat, lon);
         setLocationMethod("gps");
         setFormError(null);
       },
-      (_err) => {
-        setFormError("Could not retrieve GPS location. You can enter coordinates manually or use the district center.");
+      () => {
+        setFormError(
+          isEn
+            ? "Location access denied — using district center coordinates."
+            : "लोकेशन अनुमति नहीं मिली — जिला केंद्र के निर्देशांक उपयोग हो रहे हैं।"
+        );
         setLocationMethod("manual");
       },
       { timeout: 8000 }
     );
   };
 
-  // Handle Media File Selection with Validation
+  const handleVoiceNote = () => {
+    const win = window as any;
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setFormError(
+        isEn
+          ? "Voice input not supported in this browser; please type below."
+          : "इस ब्राउज़र में आवाज़ टाइपिंग उपलब्ध नहीं है; कृपया नीचे लिखें।"
+      );
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = getLanguageMeta(locale).speechLang;
+    rec.interimResults = false;
+    setListeningNote(true);
+    rec.onresult = (evt: any) => {
+      const text = evt?.results?.[0]?.[0]?.transcript || "";
+      if (text) setDescription((prev) => `${prev ? prev + " " : ""}${text}`.trim());
+      setListeningNote(false);
+    };
+    rec.onerror = () => setListeningNote(false);
+    rec.onend = () => setListeningNote(false);
+    rec.start();
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
-
-    // Validate size (max 10MB)
     if (selected.size > 10 * 1024 * 1024) {
-      setFormError("Uploaded file exceeds 10MB limit. Please upload a smaller photo or document.");
+      setFormError(isEn ? "File exceeds 10MB limit." : "फ़ाइल का आकार 10MB से कम रखें।");
       return;
     }
-
-    // Validate type
     const validMimes = ["image/jpeg", "image/png", "image/webp", "video/mp4", "application/pdf"];
     if (!validMimes.includes(selected.type)) {
-      setFormError("Unsupported file format. Please upload JPEG, PNG, WEBP, MP4, or PDF.");
+      setFormError(isEn ? "Upload JPG, PNG, WEBP, MP4, or PDF only." : "केवल फोटो (JPG/PNG), MP4 या PDF चुनें।");
       return;
     }
-
     setFile(selected);
     setFormError(null);
-
     if (selected.type.startsWith("image/")) {
       const reader = new FileReader();
       reader.onload = () => setFilePreview(reader.result as string);
@@ -91,277 +296,368 @@ export default function ReportPage() {
     }
   };
 
-  // Handle Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!description.trim() || description.length < 5) {
-      setFormError("Please provide a clear factual description (at least 5 characters).");
+    if (!description.trim() || description.trim().length < 5) {
+      setFormError(
+        isEn
+          ? "Please select a category or describe your emergency (min 5 characters)."
+          : "कृपया मदद का प्रकार चुनें या कम से कम 5 अक्षरों में जानकारी लिखें।"
+      );
       return;
     }
 
     setSubmitting(true);
     setFormError(null);
+    setQueuedNotice(null);
+
+    const payload = { type, description: description.trim(), latitude, longitude };
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
+    if (isOffline) {
+      const next: QueuedReport[] = [
+        ...offlineQueue,
+        { ...payload, id: `offline-${Date.now()}`, queuedAt: new Date().toISOString() },
+      ];
+      saveQueue(next);
+      setQueuedNotice(
+        isEn
+          ? "You are offline. Saved safely and will auto-send when network returns — or tap SMS SOS below."
+          : "आप ऑफ़लाइन हैं। अनुरोध सुरक्षित सेव हो गया है; नेटवर्क आते ही भेजा जाएगा या नीचे SMS SOS दबाएँ।"
+      );
+      setSubmitting(false);
+      return;
+    }
 
     try {
-      // 1. Submit report
-      const report = await api.submitReport({
-        type,
-        description,
-        latitude,
-        longitude,
-      });
+      const report = await api.submitReport(payload);
+      setCreatedReport({ id: report.id, status: report.status || "submitted" });
 
-      setCreatedReportId(report.id);
-
-      // 2. Upload media if attached
-      if (file) {
-        try {
-          await api.uploadReportMedia(report.id, file);
-        } catch (mediaErr: any) {
-          console.warn("Report saved but media upload had an issue:", mediaErr.message);
-        }
+      // Store local copy so both logged-in & guest users see their recent SOS history on /reports/my
+      try {
+        const existing = JSON.parse(localStorage.getItem(GUEST_REPORTS_KEY) || "[]");
+        const updated = [
+          {
+            id: report.id,
+            type: report.type,
+            description: report.description,
+            latitude: report.latitude,
+            longitude: report.longitude,
+            status: report.status || "submitted",
+            created_at: report.created_at || new Date().toISOString(),
+          },
+          ...existing,
+        ].slice(0, 15);
+        localStorage.setItem(GUEST_REPORTS_KEY, JSON.stringify(updated));
+      } catch {
+        /* ignore */
       }
 
+      if (file) {
+        try {
+          await api.uploadReportMedia(report.id, file, report.upload_token);
+        } catch (mediaErr: any) {
+          console.warn("Media attachment warning:", mediaErr?.message);
+        }
+      }
       setSubmissionSuccess(true);
     } catch (err: any) {
-      setFormError(err.message || "Failed to submit report. Please check your connection.");
+      const msg = err?.message || "";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        const next: QueuedReport[] = [
+          ...offlineQueue,
+          { ...payload, id: `offline-${Date.now()}`, queuedAt: new Date().toISOString() },
+        ];
+        saveQueue(next);
+        setQueuedNotice(
+          isEn
+            ? "Network unreachable. Request queued offline and will sync automatically."
+            : "नेटवर्क नहीं मिला। अनुरोध ऑफ़लाइन कतार में सहेजा गया है।"
+        );
+      } else {
+        setFormError(msg || (isEn ? "Failed to send request." : "अनुरोध भेजने में समस्या हुई।"));
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const smsSosHref = `sms:112?body=${encodeURIComponent(
+    `SOS [${type.toUpperCase()}] @ ${latitude},${longitude} (${selectedDistrict?.name || "District"}): ${description.slice(0, 80)}`
+  )}`;
+
+  const trackerStep = !createdReport
+    ? 0
+    : createdReport.status === "resolved" || createdReport.status === "verified"
+    ? 3
+    : createdReport.status === "under_review"
+    ? 2
+    : 1;
+
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      {/* Critical Emergency Advisory Banner */}
-      <div className="bg-red-950/80 border-2 border-red-600 rounded-xl p-4 flex items-start gap-3 shadow-md">
-        <AlertTriangle className="w-6 h-6 text-red-500 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <h3 className="font-bold text-sm text-white">
-            {language === "en" ? "Emergency Notice (Life Safety First)" : "आपातकालीन चेतावनी (जीवन सुरक्षा सर्वोपरि)"}
-          </h3>
-          <p className="text-xs text-red-200 leading-relaxed">
-            {language === "en"
-              ? "Submitting a citizen report is an administrative recording process. If you or someone else is in immediate physical danger, dial 112 immediately."
-              : "नागरिक रिपोर्ट दर्ज करना प्रशासनिक प्रक्रिया है। यदि जान का खतरा है, तो रिपोर्ट की प्रतीक्षा न करें, तुरंत 112 डायल करें।"}
-          </p>
-          <a
-            href="tel:112"
-            className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white font-bold px-3 py-1 rounded text-xs mt-2 transition"
-          >
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>{language === "en" ? "Call 112 Emergency" : "112 डायल करें"}</span>
-          </a>
-        </div>
-      </div>
-
-      {/* Main Report Form Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-md space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <FilePlus2 className="w-5 h-5 text-orange-500" />
-            <span>{language === "en" ? "Submit Field Incident Report" : "आपदा घटना की रिपोर्ट दर्ज करें"}</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            {language === "en"
-              ? "Your report will be sent to district disaster officers for ground verification before publication."
-              : "आपकी रिपोर्ट सत्यापन के लिए जिला आपदा नियंत्रण कक्ष को भेजी जाएगी।"}
-          </p>
+    <div className="min-h-screen bg-[#F2F6FC] text-[#0F1F3D] pb-24 lg:pb-10">
+      <div className="max-w-3xl mx-auto px-3 sm:px-6 pt-3 sm:pt-6 space-y-4">
+        {/* Screen 10 Crimson Emergency Header + One-Tap 112 CTA */}
+        <div className="rounded-[24px] bg-gradient-to-br from-[#C81E2E] to-[#9E1622] text-white p-5 sm:p-6 shadow-lg space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold uppercase tracking-wider">
+                🆘 {ct.sosCta}
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black mt-1.5">
+                {pt.reportPageTitle}
+              </h1>
+              <p className="text-xs sm:text-sm text-white/90 mt-0.5">
+                {pt.footerDisclaimer}
+              </p>
+            </div>
+            <a
+              href="tel:112"
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white text-[#C81E2E] font-black text-sm sm:text-base shadow-md hover:bg-[#FFF5F5] active:scale-95 transition-all"
+            >
+              <PhoneCall className="w-5 h-5" />
+              <span>{ct.call112}</span>
+            </a>
+          </div>
         </div>
 
-        {formError && (
-          <div className="bg-red-950/50 border border-red-800 p-3 rounded-lg flex items-center gap-2 text-xs text-red-300">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{formError}</span>
+        {/* Offline Sync Notice / Queue */}
+        {queuedNotice && (
+          <div className="rounded-2xl bg-[#FFF4E5] border border-[#F2A20C] p-3.5 flex items-center gap-2.5 text-xs font-bold text-[#7A4400]">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span>{queuedNotice}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Step 1: Hazard Category */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
-              1. {language === "en" ? "Select Incident Type" : "आपदा का प्रकार चुनें"} *
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {INCIDENT_TYPES.map((inc) => (
+        {offlineQueue.length > 0 && (
+          <div className="civic-card p-3.5 flex items-center justify-between gap-3 text-xs">
+            <span className="font-bold text-[#7A4400] flex items-center gap-2">
+              <WifiOff className="w-4 h-4 text-[#E07B00]" />
+              {offlineQueue.length}{" "}
+              {isEn ? "offline help request(s) queued" : "ऑफ़लाइन अनुरोध भेजने के लिए तैयार"}
+            </span>
+            <button
+              type="button"
+              onClick={syncOfflineReports}
+              disabled={syncingQueue}
+              className="px-3 py-1.5 rounded-xl bg-[#0A3D91] text-white font-extrabold inline-flex items-center gap-1"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? "animate-spin" : ""}`} />
+              {isEn ? "Sync Now" : "अभी भेजें"}
+            </button>
+          </div>
+        )}
+
+        {/* Screen 10 8 One-Tap Help Tiles */}
+        <div className="civic-card p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm sm:text-base font-black text-[#0F1F3D]">
+              1. {ct.navReport}
+            </h2>
+            <span className="text-[11px] font-bold text-[#5A6B86]">
+              {selectedDistrict?.name || pt.selectDistrictLabel}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {HELP_TILES.map((tile) => {
+              const selected = type === tile.id;
+              return (
                 <button
+                  key={tile.id}
                   type="button"
-                  key={inc.id}
-                  onClick={() => setType(inc.id)}
-                  className={`p-3 rounded-lg border text-left flex flex-col justify-between transition ${
-                    type === inc.id
-                      ? "bg-orange-600 border-orange-500 text-white shadow-md font-bold"
-                      : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
+                  onClick={() => handleSelectTile(tile)}
+                  className={`p-3 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
+                    selected
+                      ? "bg-[#FDECEE] border-[#C81E2E] ring-2 ring-[#C81E2E]/20 shadow-xs"
+                      : "bg-[#F8FAFD] border-[#D9E2EF] hover:bg-[#EBF2FB]"
                   }`}
                 >
-                  <span className="text-xl mb-1">{inc.icon}</span>
-                  <span className="text-xs leading-tight">
-                    {language === "en" ? inc.label : inc.labelHi}
+                  <span className="text-2xl leading-none">{tile.emoji}</span>
+                  <span className={`text-xs font-extrabold ${selected ? "text-[#9E1622]" : "text-[#0F1F3D]"}`}>
+                    {helpLabelById[tile.id] || tile.en}
                   </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
 
-          {/* Step 2: Description */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
-              2. {language === "en" ? "Describe What Happened" : "घटना का विवरण दें"} *
-            </label>
-            <textarea
-              required
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={
-                language === "en"
-                  ? "e.g., Road underpass submerged in 3 feet water, 2 vehicles stranded near railway station."
-                  : "उदा. रेलवे स्टेशन के पास अंडरपास में 3 फीट पानी भर गया है, दो वाहन फंसे हैं।"
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-orange-500"
-            />
-          </div>
-
-          {/* Step 3: Location Coordinates */}
-          <div className="space-y-2 bg-slate-950 p-4 rounded-lg border border-slate-800">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
-                3. {language === "en" ? "Location Coordinates" : "घटना स्थल निर्देशांक"} *
-              </label>
-              <button
-                type="button"
-                onClick={handleCaptureGPS}
-                className="text-xs text-orange-400 font-bold flex items-center gap-1 hover:text-orange-300 transition"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>{language === "en" ? "Auto-Detect GPS" : "जीपीएस से भरें"}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
+          <form onSubmit={handleSubmit} className="space-y-4 pt-2 border-t border-[#E6EEF9]">
+            {/* Location Bar */}
+            <div className="rounded-2xl bg-[#F4F7FC] border border-[#D9E2EF] p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] text-slate-500 block">Latitude (अक्षांश)</span>
-                <input
-                  type="number"
-                  step="0.00001"
-                  required
-                  value={latitude}
-                  onChange={(e) => setLatitude(parseFloat(e.target.value))}
-                  className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white"
-                />
+                <p className="text-xs font-extrabold text-[#0F1F3D]">
+                  2. {pt.gpsAttachedLabel}
+                </p>
+                <p className="text-xs text-[#5A6B86] font-mono mt-0.5 tabular-nums">
+                  Lat {latitude.toFixed(5)}, Lon {longitude.toFixed(5)}{" "}
+                  {userLocation?.accuracyM ? `· ±${userLocation.accuracyM}m ` : ""}
+                  <span className="text-[#0A3D91] font-sans font-bold">
+                    ({locationMethod === "gps" ? (isLiveGps ? pt.liveGpsActive : pt.coordsLabel) : selectedDistrict?.name || "Default"})
+                  </span>
+                </p>
               </div>
-              <div>
-                <span className="text-[11px] text-slate-500 block">Longitude (देशांतर)</span>
-                <input
-                  type="number"
-                  step="0.00001"
-                  required
-                  value={longitude}
-                  onChange={(e) => setLongitude(parseFloat(e.target.value))}
-                  className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white"
-                />
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={toggleLiveGps}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold shadow-xs transition ${
+                    isLiveGps
+                      ? "bg-[#17703D] border-[#17703D] text-white"
+                      : "bg-white border-[#D9E2EF] text-[#17703D] hover:bg-[#E8F6EE]"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${isLiveGps ? "bg-white animate-pulse" : "bg-[#17703D]"}`} />
+                  {isLiveGps ? pt.stopLiveGps : pt.startLiveGps}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCaptureGPS}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#D9E2EF] text-xs font-extrabold text-[#0A3D91] hover:bg-[#EBF2FB] shadow-xs"
+                >
+                  <Compass className="w-4 h-4" />
+                  {pt.allowGpsBtn}
+                </button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">
-              {locationMethod === "gps"
-                ? "📍 Location captured via browser GPS sensor."
-                : "📍 Coordinates set manually or from district center."}
-            </p>
-          </div>
 
-          {/* Step 4: Evidence File Upload */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
-              4. {language === "en" ? "Attach Photo / Document (Optional)" : "तस्वीर या दस्तावेज संलग्न करें (वैकल्पिक)"}
-            </label>
-            <div className="border-2 border-dashed border-slate-800 hover:border-slate-700 rounded-lg p-4 text-center cursor-pointer transition">
-              <input
-                type="file"
-                id="file-upload"
-                onChange={handleFileChange}
-                accept="image/*,video/mp4,application/pdf"
-                className="hidden"
+            {/* Situation Note + Voice Input */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-extrabold text-[#0F1F3D]">
+                  3. {pt.descLabel}
+                </label>
+                <button
+                  type="button"
+                  onClick={handleVoiceNote}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
+                    listeningNote
+                      ? "bg-[#C81E2E] text-white border-[#C81E2E] animate-pulse"
+                      : "bg-[#EBF2FB] text-[#0A3D91] border-[#D9E2EF]"
+                  }`}
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  {listeningNote ? "..." : ct.speakLanguageBtn}
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full rounded-2xl bg-[#F8FAFD] border border-[#D9E2EF] p-3 text-sm text-[#0F1F3D] focus:outline-none focus:border-[#0A3D91]"
+                placeholder={pt.descLabel}
               />
-              <label htmlFor="file-upload" className="cursor-pointer space-y-1 block">
-                <Upload className="w-6 h-6 text-orange-400 mx-auto mb-1" />
-                <span className="text-xs font-semibold text-slate-300 block">
-                  {file ? file.name : (language === "en" ? "Click to upload evidence photo" : "फोटो अपलोड करने के लिए क्लिक करें")}
-                </span>
-                <span className="text-[11px] text-slate-500 block">
-                  Max file size: 10MB (JPEG, PNG, MP4, PDF)
-                </span>
-              </label>
             </div>
 
+            {/* Optional Photo Attachment */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[#B6C7E0] bg-[#F8FAFD] p-3">
+              <div className="flex items-center gap-2.5">
+                <Upload className="w-4 h-4 text-[#0A3D91]" />
+                <div>
+                  <p className="text-xs font-bold text-[#0F1F3D]">
+                    {file ? file.name : pt.photoAttachLabel}
+                  </p>
+                  <p className="text-[11px] text-[#5A6B86]">JPG, PNG, MP4 (Max 10MB)</p>
+                </div>
+              </div>
+              <label className="cursor-pointer px-3 py-1.5 rounded-xl bg-white border border-[#D9E2EF] text-xs font-extrabold text-[#0A3D91] hover:bg-[#EBF2FB]">
+                {pt.photoAttachLabel}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,video/mp4,application/pdf"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
             {filePreview && (
-              <div className="relative w-32 h-32 rounded-lg overflow-hidden border border-slate-700 mt-2">
-                <img src={filePreview} alt="Preview" className="w-full h-full object-cover" />
+              <img
+                src={filePreview}
+                alt="Attachment preview"
+                className="max-h-44 rounded-2xl border border-[#D9E2EF] object-cover"
+              />
+            )}
+
+            {formError && (
+              <div className="rounded-xl bg-[#FDECEE] border border-[#F5C2C7] p-3 flex items-center gap-2 text-xs font-bold text-[#9E1622]">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{formError}</span>
               </div>
             )}
-          </div>
 
-          {/* Submit Button */}
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white font-bold py-3 rounded-lg text-sm transition shadow-md flex items-center justify-center gap-2"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            <span>
-              {submitting
-                ? (language === "en" ? "Submitting Report..." : "रिपोर्ट दर्ज हो रही है...")
-                : (language === "en" ? "Submit Incident Report" : "रिपोर्ट जमा करें")}
-            </span>
-          </button>
-        </form>
-      </div>
-
-      {/* Post-Submission Confirmation Modal */}
-      {submissionSuccess && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-lg font-bold text-white">
-              {language === "en" ? "Report Submitted Successfully" : "रिपोर्ट सफलतापूर्वक दर्ज की गई"}
-            </h3>
-
-            <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 text-xs text-slate-300 space-y-2 text-left">
-              <p className="font-semibold text-orange-400">
-                {language === "en"
-                  ? "Report submitted. It is awaiting verification and has not yet been confirmed."
-                  : "रिपोर्ट दर्ज कर ली गई है। यह वर्तमान में सत्यापन की प्रतीक्षा में है और सार्वजनिक मानचित्र पर अभी प्रकाशित नहीं हुई है।"}
-              </p>
-              <p className="text-slate-400">
-                {language === "en"
-                  ? "District disaster response officers will verify this submission. Once verified, it will appear on the public map."
-                  : "जिला नियंत्रण कक्ष के अधिकारी इसकी समीक्षा करेंगे। पुष्टि होने के बाद ही यह सार्वजनिक मानचित्र पर दिखाई देगी।"}
-              </p>
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <Link
-                href="/reports/my"
-                className="flex-1 bg-orange-600 hover:bg-orange-500 text-white font-bold py-2.5 rounded-lg text-xs"
-              >
-                {language === "en" ? "View My Reports" : "मेरी रिपोर्ट देखें"}
-              </Link>
+            {/* Submit & Offline SMS Fallback */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <button
-                onClick={() => {
-                  setSubmissionSuccess(false);
-                  setDescription("");
-                  setFile(null);
-                  setFilePreview(null);
-                }}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold px-4 py-2.5 rounded-lg text-xs"
+                type="submit"
+                disabled={submitting}
+                className="flex-1 civic-sos py-3.5 px-5 flex items-center justify-center gap-2 text-sm sm:text-base disabled:opacity-60"
               >
-                {language === "en" ? "Submit Another" : "नई रिपोर्ट"}
+                <FilePlus2 className="w-5 h-5" />
+                {submitting ? pt.submittingText : pt.submitSosBtn}
               </button>
+              <a
+                href={smsSosHref}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-[#FFF4E5] border border-[#F2A20C]/60 text-[#7A4400] text-xs sm:text-sm font-extrabold hover:bg-[#ffe9c7]"
+              >
+                <MessageSquare className="w-4 h-4" />
+                {pt.tabOfflineSms}
+              </a>
             </div>
-          </div>
+          </form>
         </div>
-      )}
+
+        {/* Screen 10 3-Step Request Progress Tracker Card */}
+        <div className="civic-card p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-[#0F1F3D] flex items-center gap-2">
+              {submissionSuccess ? (
+                <CheckCircle2 className="w-5 h-5 text-[#17703D]" />
+              ) : (
+                <ShieldCheck className="w-5 h-5 text-[#0A3D91]" />
+              )}
+              <span>
+                {submissionSuccess && createdReport
+                  ? `${pt.requestSuccessTitle} (#${createdReport.id})`
+                  : pt.trackMyRequestsBtn}
+              </span>
+            </h3>
+            <Link
+              href="/reports/my"
+              className="text-xs font-extrabold text-[#0A3D91] hover:underline shrink-0"
+            >
+              {pt.navMyRequests} →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            {[
+              { step: 1, label: `1 · ${pt.statusSubmitted}` },
+              { step: 2, label: `2 · ${pt.statusReview}` },
+              { step: 3, label: `3 · ${pt.statusVerified}` },
+            ].map((s) => {
+              const active = trackerStep >= s.step;
+              return (
+                <div
+                  key={s.step}
+                  className={`rounded-xl p-2.5 text-center border text-xs font-extrabold transition-colors ${
+                    active
+                      ? "bg-[#E8F6EE] border-[#17703D] text-[#17703D]"
+                      : "bg-[#F4F7FC] border-[#D9E2EF] text-[#64748B]"
+                  }`}
+                >
+                  {active ? "✓ " : ""}
+                  {s.label}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#5A6B86]">
+            {isEn
+              ? "District officers review incoming SOS reports before public map display. Offline? Tap SMS SOS above to prefill an emergency text message."
+              : "कंट्रोल रूम द्वारा सत्यापन के बाद टीम तुरंत भेजी जाती है। कम नेटवर्क होने पर ऊपर दिया SMS बटन दबाकर सीधे संदेश भेजें।"}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

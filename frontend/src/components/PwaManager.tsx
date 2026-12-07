@@ -4,20 +4,52 @@ import React, { useEffect, useState } from "react";
 import { Bell, Download, CheckCircle2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { api } from "@/lib/api";
+import { getPageText } from "@/lib/i18n";
+
+const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 export default function PwaManager() {
-  const { selectedDistrict, language } = useApp();
+  const { selectedDistrict, language, locale } = useApp();
+  const pt = getPageText(locale);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>("default");
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isPushSupported, setIsPushSupported] = useState(false);
 
   useEffect(() => {
-    // Register Service Worker
+    let onControllerChange: (() => void) | null = null;
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      onControllerChange = () => {
+        if (hadController && !sessionStorage.getItem("cap_sw_reloaded")) {
+          sessionStorage.setItem("cap_sw_reloaded", "1");
+          window.location.reload();
+        }
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+
       navigator.serviceWorker
-        .register("/sw.js")
-        .then(() => console.log("Service Worker registered successfully."))
+        .register("/sw.js", { updateViaCache: "none" })
+        .then(async (reg) => {
+          void reg.update();
+          if ("PushManager" in window && reg.pushManager) {
+            setIsPushSupported(true);
+            const existingSub = await reg.pushManager.getSubscription();
+            if (existingSub) setIsSubscribed(true);
+          }
+        })
         .catch((err) => console.warn("Service Worker registration failed:", err));
 
       if ("Notification" in window) {
@@ -25,22 +57,38 @@ export default function PwaManager() {
       }
     }
 
-    // Capture PWA beforeinstallprompt
     const handleBeforeInstall = (e: any) => {
       e.preventDefault();
       setDeferredPrompt(e);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      if (onControllerChange && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      }
+    };
   }, []);
 
-  // Request & Persist Push Subscription
   const handleSubscribe = async () => {
     setStatusMessage(null);
 
-    if (!("Notification" in window)) {
-      setStatusMessage("Web Push notifications are not supported by this browser.");
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !isPushSupported) {
+      setStatusMessage(
+        language === "en"
+          ? "Web Push notifications are not supported by this browser."
+          : "इस ब्राउज़र में Web Push सूचनाएं समर्थित नहीं हैं।"
+      );
+      return;
+    }
+
+    if (!VAPID_PUBLIC_KEY) {
+      setStatusMessage(
+        language === "en"
+          ? "Push server keys (NEXT_PUBLIC_VAPID_PUBLIC_KEY) are not configured on this deployment. Check Active Alerts tab directly."
+          : "इस सर्वर पर Web Push कुंजी (VAPID) सेट नहीं है। कृपया सक्रिय चेतावनियाँ पेज देखें।"
+      );
       return;
     }
 
@@ -51,40 +99,41 @@ export default function PwaManager() {
       if (permission === "denied") {
         setStatusMessage(
           language === "en"
-            ? "Notification permission was denied in browser settings. You will not receive emergency audio alerts."
+            ? "Notification permission was denied in browser settings."
             : "ब्राउज़र सेटिंग्स में सूचना अनुमति अस्वीकार कर दी गई है।"
         );
         return;
       }
 
       if (permission === "granted") {
-        // Register or generate simulated push endpoint for browser
-        const endpoint = `https://fcm.googleapis.com/fcm/send/device_${Date.now()}`;
+        const reg = await navigator.serviceWorker.ready;
+        const appServerKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+        const subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey.buffer as ArrayBuffer,
+        });
+        const subJson = subscription.toJSON();
+
+        if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+          throw new Error("Browser returned incomplete Web Push subscription keys.");
+        }
+
         await api.subscribePush({
-          endpoint,
+          endpoint: subJson.endpoint,
           district_id: selectedDistrict?.id,
-          p256dh: "mock_p256dh_key",
-          auth: "mock_auth_token",
+          p256dh: subJson.keys.p256dh,
+          auth: subJson.keys.auth,
         });
 
         setIsSubscribed(true);
         setStatusMessage(
           language === "en"
-            ? `Subscribed! You will receive emergency alerts targeted to ${selectedDistrict?.name || "your district"}.`
-            : `सफलतापूर्वक सदस्यता ली गई! आपको ${selectedDistrict?.name || "जिले"} के लिए आपातकालीन अलर्ट प्राप्त होंगे।`
+            ? `Subscribed! You will receive emergency alerts for ${selectedDistrict?.name || "your district"}.`
+            : `सफलतापूर्वक सदस्यता ली गई! आपको ${selectedDistrict?.name || "जिले"} के लिए अलर्ट प्राप्त होंगे।`
         );
-
-        // Show immediate confirmation notification
-        if ("serviceWorker" in navigator) {
-          const reg = await navigator.serviceWorker.ready;
-          reg.showNotification("Apat-Rakshak Alert Network", {
-            body: `Emergency push notifications activated for ${selectedDistrict?.name || "all districts"}.`,
-            icon: "/favicon.ico",
-          });
-        }
       }
     } catch (err: any) {
-      setStatusMessage("Failed to register push subscription: " + err.message);
+      setStatusMessage("Failed to register push subscription: " + (err?.message || "Unknown error"));
     }
   };
 
@@ -98,22 +147,26 @@ export default function PwaManager() {
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm text-xs">
+    <div className="civic-card p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
       <div className="flex items-center gap-3">
-        <div className="bg-orange-500/10 p-2.5 rounded-lg border border-orange-500/20 text-orange-400 shrink-0">
+        <div className="bg-[#E6F0FF] p-2.5 rounded-xl text-[#0A3D91] shrink-0">
           <Bell className="w-5 h-5" />
         </div>
         <div>
-          <span className="font-bold text-white block">
-            {language === "en" ? "Emergency Broadcasts & PWA" : "आपातकालीन प्रसारण एवं ऐप"}
+          <span className="font-bold text-[#0F1F3D] text-sm block">
+            {pt.alertsPageTitle}
           </span>
-          <span className="text-slate-400 block text-[11px]">
-            {isSubscribed
-              ? (language === "en" ? "Active: Notifications will trigger on severe bulletins." : "सक्रिय: गंभीर चेतावनियों पर तुरंत सूचना मिलेगी।")
-              : (language === "en" ? "Subscribe for targeted district disaster sirens and install app offline." : "गंभीर चेतावनियों की सूचना पाने के लिए सब्सक्राइब करें।")}
+          <span className="text-[#51607A] block text-xs">
+            {pt.alertsPageSub}
           </span>
           {statusMessage && (
-            <span className={`block text-[11px] mt-1 font-semibold ${statusMessage.includes("denied") ? "text-red-400" : "text-emerald-400"}`}>
+            <span
+              className={`block text-xs mt-1 font-semibold ${
+                statusMessage.includes("denied") || statusMessage.includes("not configured") || statusMessage.includes("Failed")
+                  ? "text-[#C81E2E]"
+                  : "text-[#17703D]"
+              }`}
+            >
               {statusMessage}
             </span>
           )}
@@ -121,27 +174,39 @@ export default function PwaManager() {
       </div>
 
       <div className="flex items-center gap-2 w-full sm:w-auto">
-        {notificationPermission !== "granted" ? (
+        {notificationPermission !== "granted" || !isSubscribed ? (
           <button
+            type="button"
             onClick={handleSubscribe}
-            className="flex-1 sm:flex-none bg-orange-600 hover:bg-orange-500 text-white font-bold px-3 py-1.5 rounded-lg transition flex items-center justify-center gap-1.5"
+            disabled={!VAPID_PUBLIC_KEY && isPushSupported}
+            title={!VAPID_PUBLIC_KEY ? "Requires NEXT_PUBLIC_VAPID_PUBLIC_KEY configuration" : undefined}
+            className="flex-1 sm:flex-none bg-[#0A3D91] hover:bg-[#083075] disabled:bg-slate-400 disabled:cursor-not-allowed text-white font-bold px-4 py-2.5 min-h-[44px] rounded-xl transition flex items-center justify-center gap-1.5"
           >
-            <Bell className="w-3.5 h-3.5" />
-            <span>{language === "en" ? "Enable Alerts" : "सूचनाएं चालू करें"}</span>
+            <Bell className="w-4 h-4" />
+            <span>
+              {VAPID_PUBLIC_KEY
+                ? language === "en"
+                  ? "Enable Alerts"
+                  : "सूचनाएं चालू करें"
+                : language === "en"
+                ? "Push Unconfigured"
+                : "पुश सेट नहीं है"}
+            </span>
           </button>
         ) : (
-          <span className="bg-emerald-950 text-emerald-300 border border-emerald-800 px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{language === "en" ? "Alerts Active" : "सक्रिय"}</span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#17703D] bg-[#E8F5EE] border border-[#CBEBD8] px-3.5 py-2 rounded-xl min-h-[40px]">
+            <CheckCircle2 className="w-4 h-4" />
+            {language === "en" ? "Alerts Active" : "सूचनाएं सक्रिय"}
           </span>
         )}
 
         {deferredPrompt && (
           <button
+            type="button"
             onClick={handleInstallApp}
-            className="flex-1 sm:flex-none bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-3 py-1.5 rounded-lg transition flex items-center justify-center gap-1.5"
+            className="flex-1 sm:flex-none bg-[#006666] hover:bg-[#004D4D] text-white font-bold px-4 py-2.5 min-h-[44px] rounded-xl transition flex items-center justify-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5 text-orange-400" />
+            <Download className="w-4 h-4" />
             <span>{language === "en" ? "Install App" : "ऐप इंस्टॉल करें"}</span>
           </button>
         )}

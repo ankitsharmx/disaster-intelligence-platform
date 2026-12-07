@@ -8,17 +8,20 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
-  ArrowRight,
-  ShieldAlert,
   Send,
   Map,
   History,
   Activity,
-  Layers,
   RefreshCw,
   AlertCircle,
+  UserCheck,
+  Cpu,
+  ShieldAlert,
+  Route as RouteIcon,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import MetricCard from "@/components/dashboard/MetricCard";
+import WorkflowCard from "@/components/dashboard/WorkflowCard";
 
 export default function OfficerDashboardPage() {
   const [metricsData, setMetricsData] = useState<any | null>(null);
@@ -61,6 +64,8 @@ export default function OfficerDashboardPage() {
     active_alerts: 0,
   };
 
+  const workflowCount = metrics.submitted + metrics.under_review;
+
   return (
     <div className="space-y-6">
       {/* Top Controls & Refresh */}
@@ -70,254 +75,192 @@ export default function OfficerDashboardPage() {
             <Activity className="w-5 h-5 text-indigo-400" />
             <span>Incident Response Operations Summary</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-400 max-w-2xl">
             Real-time status of field reports and active disaster advisories within assigned boundary
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
+            type="button"
             onClick={fetchMetrics}
-            className="text-xs bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition"
+            className="h-9 text-xs bg-[#12151a] hover:bg-[#1a1e25] text-slate-200 border border-[#2a3039] px-3 rounded-lg inline-flex items-center gap-1.5 font-semibold whitespace-nowrap transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh Counts</span>
           </button>
           <Link
             href="/officer/alerts/new"
-            className="text-xs bg-orange-600 hover:bg-orange-500 text-white font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+            className="h-9 text-xs bg-orange-700 hover:bg-orange-600 text-white font-bold px-3.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition shadow-sm"
           >
-            <Send className="w-3.5 h-3.5" />
+            <Send className="w-3.5 h-3.5 shrink-0" />
             <span>Compose Alert</span>
           </Link>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-950/60 border border-red-800 p-3 rounded-lg flex items-center gap-2 text-xs text-red-300">
+        <div className="bg-red-950/60 border border-red-800 p-3 rounded-xl flex items-center gap-2 text-xs text-red-300">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Primary Operational Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {/* Submitted */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1 shadow-sm">
-          <div className="flex items-center justify-between text-blue-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Submitted</span>
-            <FileText className="w-4 h-4" />
-          </div>
-          <span className="text-2xl font-black text-white block">
-            {metrics.submitted}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Awaiting officer triage
-          </span>
-        </div>
-
-        {/* Under Review */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1 shadow-sm">
-          <div className="flex items-center justify-between text-amber-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Under Review</span>
-            <Clock className="w-4 h-4" />
-          </div>
-          <span className="text-2xl font-black text-white block">
-            {metrics.under_review}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Assigned to ground officer
-          </span>
-        </div>
-
-        {/* Verified */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1 shadow-sm">
-          <div className="flex items-center justify-between text-emerald-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Verified</span>
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-          <span className="text-2xl font-black text-white block">
-            {metrics.verified}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Published to public map
-          </span>
-        </div>
-
-        {/* Rejected */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1 shadow-sm">
-          <div className="flex items-center justify-between text-rose-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Rejected</span>
-            <XCircle className="w-4 h-4" />
-          </div>
-          <span className="text-2xl font-black text-white block">
-            {metrics.rejected}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Unsubstantiated / Duplicates
-          </span>
-        </div>
-
-        {/* Unresolved (Critical Intervention Metric) */}
-        <div className="bg-slate-900 border-2 border-orange-600/70 rounded-xl p-4 space-y-1 shadow-sm bg-gradient-to-b from-orange-950/20 to-slate-900">
-          <div className="flex items-center justify-between text-orange-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Unresolved</span>
-            <AlertTriangle className="w-4 h-4 animate-pulse" />
-          </div>
-          <span className="text-2xl font-black text-orange-400 block">
-            {metrics.unresolved}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Active field incidents
-          </span>
-        </div>
-
-        {/* Active Alerts */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1 shadow-sm">
-          <div className="flex items-center justify-between text-red-400">
-            <span className="text-xs font-bold uppercase tracking-wider">Active Alerts</span>
-            <ShieldAlert className="w-4 h-4" />
-          </div>
-          <span className="text-2xl font-black text-white block">
-            {metrics.active_alerts}
-          </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
-            Broadcasted bulletins
-          </span>
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <MetricCard
+          title="Submitted"
+          value={metrics.submitted}
+          icon={FileText}
+          status="info"
+          description="Awaiting officer triage"
+        />
+        <MetricCard
+          title="Under Review"
+          value={metrics.under_review}
+          icon={Clock}
+          status="moderate"
+          description="Assigned to ground officer"
+        />
+        <MetricCard
+          title="Verified"
+          value={metrics.verified}
+          icon={CheckCircle2}
+          status="verified"
+          description="Published to public map"
+        />
+        <MetricCard
+          title="Rejected"
+          value={metrics.rejected}
+          icon={XCircle}
+          status="rejected"
+          description="Unsubstantiated or duplicates"
+        />
+        <MetricCard
+          title="Unresolved"
+          value={metrics.unresolved}
+          icon={AlertTriangle}
+          status="critical"
+          description="Active field incidents"
+          animation
+        />
+        <MetricCard
+          title="Active Alerts"
+          value={metrics.active_alerts}
+          icon={ShieldAlert}
+          status="high"
+          description="Broadcasted bulletins"
+        />
       </div>
 
       {/* Main Grid: Operational Quick Links & Recent Activity Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Quick Operational Workflows */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-            Operational Workflows
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2 pb-1">
+            <UserCheck className="w-4 h-4 text-indigo-400 shrink-0" />
+            <span>Operational Workflows</span>
           </h3>
 
-          <Link
+          <WorkflowCard
             href="/officer/queue"
-            className="bg-slate-900 hover:bg-slate-850 border border-slate-800 p-4 rounded-xl flex items-center justify-between transition group shadow-sm block"
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-blue-600/10 p-2.5 rounded-lg border border-blue-500/20 text-blue-400 group-hover:scale-105 transition-transform">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="font-bold text-sm text-white block">
-                  Incident Verification Queue
-                </span>
-                <span className="text-xs text-slate-400 block">
-                  {metrics.submitted + metrics.under_review} reports awaiting officer decision
-                </span>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
-          </Link>
+            title="Verification Queue"
+            description="Review and validate citizen reports"
+            icon={CheckCircle2}
+            statusColor="blue"
+            count={workflowCount}
+            badge="Action"
+            badgeVariant="warning"
+          />
 
-          <Link
+          <WorkflowCard
             href="/officer/alerts/new"
-            className="bg-slate-900 hover:bg-slate-850 border border-slate-800 p-4 rounded-xl flex items-center justify-between transition group shadow-sm block"
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-orange-600/10 p-2.5 rounded-lg border border-orange-500/20 text-orange-400 group-hover:scale-105 transition-transform">
-                <Send className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="font-bold text-sm text-white block">
-                  Compose Disaster Alert
-                </span>
-                <span className="text-xs text-slate-400 block">
-                  Draft or issue geo-targeted warnings
-                </span>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
-          </Link>
+            title="Compose Disaster Alert"
+            description="Draft or issue geo-targeted warnings"
+            icon={Send}
+            statusColor="orange"
+          />
 
-          <Link
+          <WorkflowCard
             href="/officer/map"
-            className="bg-slate-900 hover:bg-slate-850 border border-slate-800 p-4 rounded-xl flex items-center justify-between transition group shadow-sm block"
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-purple-600/10 p-2.5 rounded-lg border border-purple-500/20 text-purple-400 group-hover:scale-105 transition-transform">
-                <Map className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="font-bold text-sm text-white block">
-                  Officer Operational Map
-                </span>
-                <span className="text-xs text-slate-400 block">
-                  Inspect unverified, verified & rejected reports
-                </span>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
-          </Link>
+            title="Officer Operational Map"
+            description="Inspect reports by verification status"
+            icon={Map}
+            statusColor="purple"
+          />
 
-          <Link
+          <WorkflowCard
+            href="/officer/intelligence"
+            title="Risk & ML Engine"
+            description="Inspect v2 model & duplicate clusters"
+            icon={Cpu}
+            statusColor="indigo"
+          />
+
+          <WorkflowCard
+            href="/officer/response"
+            title="Response Planner"
+            description="Flood-aware routing & allocation"
+            icon={RouteIcon}
+            statusColor="emerald"
+          />
+
+          <WorkflowCard
             href="/officer/audit"
-            className="bg-slate-900 hover:bg-slate-850 border border-slate-800 p-4 rounded-xl flex items-center justify-between transition group shadow-sm block"
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-emerald-600/10 p-2.5 rounded-lg border border-emerald-500/20 text-emerald-400 group-hover:scale-105 transition-transform">
-                <History className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="font-bold text-sm text-white block">
-                  Audit Trail & History
-                </span>
-                <span className="text-xs text-slate-400 block">
-                  Verify officer actions and compliance records
-                </span>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
-          </Link>
+            title="Audit Trail & History"
+            description="Verify officer actions and compliance"
+            icon={History}
+            statusColor="rose"
+          />
         </div>
 
         {/* Recent Activity / Audit Feed */}
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="lg:col-span-2 bg-[#12151a] border border-[#2a3039] rounded-lg p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a3039] pb-3">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <History className="w-4 h-4 text-indigo-400" />
+              <History className="w-4 h-4 text-indigo-400 shrink-0" />
               <span>Live Operational Event Feed</span>
             </h3>
-            <span className="text-[10px] text-slate-500">
-              Auto-updating via PostgreSQL & WebSockets
+            <span className="text-[11px] text-[#8590a0]">
+              Auto-updating via WebSockets
             </span>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2 max-h-[430px] overflow-y-auto pr-1">
             {metricsData?.recent_activity?.length > 0 ? (
               metricsData.recent_activity.map((event: any) => (
                 <div
                   key={event.id}
-                  className="bg-slate-950 p-3 rounded-lg border border-slate-800/80 flex items-center justify-between text-xs"
+                  className="bg-[#0b0d11] p-3 rounded-lg border border-[#232831] flex items-center justify-between gap-4 text-xs hover:border-[#2a3039] transition"
                 >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-300">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-200">
                         {event.action.replace(/_/g, " ").toUpperCase()}
                       </span>
-                      <span className="text-[11px] bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded font-mono">
+                      <span className="text-[11px] bg-[#1a1e25] border border-[#2a3039] text-slate-300 px-1.5 py-0.5 rounded font-mono tabular-nums">
                         {event.affected_record}
                       </span>
                     </div>
-                    <span className="text-[11px] text-slate-400 block">
-                      Actor: {event.actor}
+                    <span className="text-[11px] text-[#8590a0] block truncate">
+                      Actor: <span className="text-slate-300">{event.actor}</span> &middot;{" "}
+                      {event.jurisdiction || "District Command"}
                     </span>
                   </div>
 
-                  <span className="text-[11px] text-slate-500">
-                    {new Date(event.timestamp).toLocaleTimeString()}
+                  <span className="text-[11px] text-[#8590a0] tabular-nums whitespace-nowrap shrink-0">
+                    {new Date(event.timestamp).toLocaleString()}
                   </span>
                 </div>
               ))
             ) : (
-              <p className="text-xs text-slate-500 text-center py-6">
-                No recent activity logged yet.
-              </p>
+              <div className="text-center py-10">
+                <History className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+                <p className="text-xs text-slate-400">No recent activity logged yet.</p>
+                <p className="text-[11px] text-[#8590a0] mt-1">
+                  Events will appear here in real-time.
+                </p>
+              </div>
             )}
           </div>
         </div>

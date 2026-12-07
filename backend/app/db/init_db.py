@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import os
+import secrets
 from pathlib import Path
 from shapely.geometry import shape, Point
 from geoalchemy2.shape import from_shape
@@ -22,6 +24,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("init_db")
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "geo"
+
+
+def seed_password(env_name: str, dev_default: str) -> str:
+    """Seed password: from env var; dev default only in development; otherwise random (logged once)."""
+    from app.core.config import settings
+    value = os.getenv(env_name)
+    if value:
+        return value
+    if settings.ENVIRONMENT.lower() in ("development", "dev", "test", "testing"):
+        return dev_default
+    generated = secrets.token_urlsafe(14)
+    logger.warning("Generated one-time password for %s: %s (set %s to choose your own)", env_name, generated, env_name)
+    return generated
 
 
 async def init_models():
@@ -109,7 +124,7 @@ async def seed_users(session):
         {
             "email": "admin@disastermgmt.gov",
             "full_name": "System Administrator",
-            "password": get_password_hash("Admin@123456"),
+            "password": get_password_hash(seed_password("SEED_ADMIN_PASSWORD", "Admin@123456")),
             "role": Role.SYSTEM_ADMIN.value,
             "assigned_district_id": None,
             "assigned_state_id": None,
@@ -118,7 +133,7 @@ async def seed_users(session):
         {
             "email": "state_admin_mh@disastermgmt.gov",
             "full_name": "Maharashtra State Disaster Director",
-            "password": get_password_hash("StateAdmin@123456"),
+            "password": get_password_hash(seed_password("SEED_STATE_ADMIN_PASSWORD", "StateAdmin@123456")),
             "role": Role.STATE_ADMIN.value,
             "assigned_district_id": None,
             "assigned_state_id": 1,
@@ -127,7 +142,7 @@ async def seed_users(session):
         {
             "email": "officer_mumbai@disastermgmt.gov",
             "full_name": "Disaster Response Officer (Mumbai Suburban)",
-            "password": get_password_hash("Officer@123456"),
+            "password": get_password_hash(seed_password("SEED_OFFICER_PASSWORD", "Officer@123456")),
             "role": Role.DISTRICT_OFFICER.value,
             "assigned_district_id": 2,
             "assigned_state_id": 1,
@@ -136,7 +151,7 @@ async def seed_users(session):
         {
             "email": "officer_pune@disastermgmt.gov",
             "full_name": "Disaster Response Officer (Pune)",
-            "password": get_password_hash("Officer@123456"),
+            "password": get_password_hash(seed_password("SEED_OFFICER_PASSWORD", "Officer@123456")),
             "role": Role.DISTRICT_OFFICER.value,
             "assigned_district_id": 4,
             "assigned_state_id": 1,
@@ -145,7 +160,7 @@ async def seed_users(session):
         {
             "email": "citizen@example.com",
             "full_name": "Aarav Sharma",
-            "password": get_password_hash("Citizen@123456"),
+            "password": get_password_hash(seed_password("SEED_CITIZEN_PASSWORD", "Citizen@123456")),
             "role": Role.CITIZEN.value,
             "assigned_district_id": None,
             "assigned_state_id": None,

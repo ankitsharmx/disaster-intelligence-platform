@@ -3,10 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/run-portal.mjs citizen dev 3000",
+    "dev:citizen": "node scripts/run-portal.mjs citizen dev 3000",
+    "dev:admin": "node scripts/run-portal.mjs admin dev 3001",
     "build": "next build",
+    "build:citizen": "node scripts/run-portal.mjs citizen build 3000",
+    "build:admin": "node scripts/run-portal.mjs admin build 3001",
+    "build:all": "npm run build:citizen && npm run build:admin",
     "start": "next start",
-    "lint": "next lint"
+    "start:citizen": "node scripts/run-portal.mjs citizen start 3000",
+    "start:admin": "node scripts/run-portal.mjs admin start 3001",
+    "lint": "next lint",
+    "test": "node --test tests/security-i18n.test.mjs",
+    "build:web": "node scripts/run-portal.mjs citizen build 3000",
+    "build:mobile": "node scripts/run-portal.mjs mobile build 3000",
+    "cap:sync": "npm run build:mobile && npx cap sync android",
+    "cap:add:android": "npx cap add android",
+    "cap:open:android": "npx cap open android",
+    "docker:build": "docker build -t disaster-frontend ."
   },
   "dependencies": {
     "@types/leaflet": "^1.9.22",
@@ -15,15 +29,19 @@
     "lucide-react": "^1.62.0",
     "next": "14.2.35",
     "react": "^18",
-    "react-dom": "^18",
-    "tailwind-merge": "^3.7.0"
+    "react-dom": "^18"
   },
   "devDependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
+    "@tailwindcss/forms": "^0.5.11",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "eslint": "^8",
     "eslint-config-next": "14.2.35",
+    "pnpm": "^8.15.5",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"

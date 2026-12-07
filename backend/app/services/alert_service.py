@@ -10,6 +10,7 @@ from app.models.user import User
 from app.models.audit import AuditEvent
 from app.core.roles import Role
 from app.core.websocket import manager
+from app.api.v1.websocket import broadcast_alert_update
 from app.core.exceptions import (
     EntityNotFoundException,
     PermissionDeniedException,
@@ -19,6 +20,13 @@ from app.core.exceptions import (
 
 
 class AlertService:
+    @staticmethod
+    async def _broadcast_districts(district_ids: List[int], payload: Dict[str, Any]) -> None:
+        """Broadcast an alert update to district-scoped citizen WebSocket subscribers."""
+        for dist_id in district_ids:
+            if dist_id:
+                await broadcast_alert_update(dist_id, payload)
+
     @staticmethod
     async def validate_jurisdiction(user: User, district_ids: List[int], db: AsyncSession):
         """Enforces that the user has jurisdiction over all requested districts."""
@@ -132,6 +140,14 @@ class AlertService:
             "status": alert.status,
             "districts": district_ids,
         })
+        if not as_draft:
+            await cls._broadcast_districts(district_ids, {
+                "alert_id": alert.id,
+                "title": alert.title,
+                "severity": alert.severity,
+                "status": alert.status,
+                "event": "created",
+            })
         return alert
 
     @classmethod
@@ -168,6 +184,13 @@ class AlertService:
             "severity": alert.severity,
             "status": alert.status,
             "districts": district_ids,
+        })
+        await cls._broadcast_districts(district_ids, {
+            "alert_id": alert.id,
+            "title": alert.title,
+            "severity": alert.severity,
+            "status": alert.status,
+            "event": "issued",
         })
         return alert
 
@@ -206,6 +229,13 @@ class AlertService:
             "status": alert.status,
             "districts": district_ids,
         })
+        await cls._broadcast_districts(district_ids, {
+            "alert_id": alert.id,
+            "title": alert.title,
+            "severity": alert.severity,
+            "status": alert.status,
+            "event": "cancelled",
+        })
         return alert
 
     @classmethod
@@ -238,6 +268,13 @@ class AlertService:
             "severity": alert.severity,
             "status": alert.status,
             "districts": district_ids,
+        })
+        await cls._broadcast_districts(district_ids, {
+            "alert_id": alert.id,
+            "title": alert.title,
+            "severity": alert.severity,
+            "status": alert.status,
+            "event": "expired",
         })
         return alert
 

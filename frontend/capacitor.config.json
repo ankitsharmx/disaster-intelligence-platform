@@ -1,0 +1,6 @@
+{
+  "appId": "in.gov.apatrakshak.app",
+  "appName": "Apat-Rakshak",
+  "webDir": "out",
+  "server": { "androidScheme": "https", "cleartext": true }
+}

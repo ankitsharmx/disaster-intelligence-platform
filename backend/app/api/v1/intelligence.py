@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.db.session import get_db
+from app.api.deps import require_officer_or_above
+from app.models.user import User
 from app.models.hazard import HazardObservation
 from app.models.geography import District
 from app.models.report import CitizenReport, ReportStatus
@@ -230,6 +232,7 @@ async def evaluate_report_confidence(
 @router.post("/duplicates/cluster")
 async def cluster_duplicate_reports(
     payload: DuplicateClusterRequest,
+    current_user: User = Depends(require_officer_or_above),
     db: AsyncSession = Depends(get_db),
 ):
     """

@@ -7,6 +7,7 @@ from app.models.report import CitizenReport, ReportMedia, ReportReview
 from app.models.audit import AuditEvent
 from app.models.awareness import AwarenessContent
 from app.models.notification import NotificationSubscription
+from app.models.revoked_token import RevokedToken
 
 __all__ = [
     "Base",
@@ -24,4 +25,5 @@ __all__ = [
     "AuditEvent",
     "AwarenessContent",
     "NotificationSubscription",
+    "RevokedToken",
 ]

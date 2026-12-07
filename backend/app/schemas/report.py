@@ -1,6 +1,6 @@
 from typing import Optional, List
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ReportMediaOut(BaseModel):
@@ -32,6 +32,14 @@ class CitizenReportCreate(BaseModel):
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
 
+    @model_validator(mode="after")
+    def validate_service_coordinates(self):
+        if abs(self.latitude) < 0.001 and abs(self.longitude) < 0.001:
+            raise ValueError("Invalid (0, 0) coordinates. Provide a valid incident location.")
+        if not (6.0 <= self.latitude <= 38.0 and 68.0 <= self.longitude <= 98.0):
+            raise ValueError("Coordinates are outside the Indian service envelope (lat 6..38, lon 68..98).")
+        return self
+
 
 class CitizenReportReviewCreate(BaseModel):
     decision: str = Field(..., description="verified, rejected, resolved")
@@ -61,5 +69,6 @@ class CitizenReportOut(BaseModel):
     updated_at: Optional[datetime] = None
     media: List[ReportMediaOut] = []
     reviews: List[ReportReviewOut] = []
+    upload_token: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

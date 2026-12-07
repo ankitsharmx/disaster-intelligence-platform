@@ -13,6 +13,8 @@ from app.api.v1 import (
     notifications,
     intelligence,
     integrations,
+    response,
+    websocket,
 )
 
 api_router = APIRouter()
@@ -29,3 +31,5 @@ api_router.include_router(replay.router)
 api_router.include_router(notifications.router)
 api_router.include_router(intelligence.router)
 api_router.include_router(integrations.router)
+api_router.include_router(response.router)
+api_router.include_router(websocket.router)

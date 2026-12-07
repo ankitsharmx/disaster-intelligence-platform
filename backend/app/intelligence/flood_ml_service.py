@@ -82,6 +82,15 @@ class FloodMLInferenceService:
         Executes real-time inference using the calibrated ML model.
         Returns structured next-72h indicative flood risk assessment.
         """
+        # Prefer the v2 model (imbalance-aware, explainable) when its artifact is present
+        try:
+            from app.intelligence.flood_ml_v2 import flood_model_v2
+            if flood_model_v2.available:
+                return flood_model_v2.predict(district_id=district_id, district_name=district_name,
+                                              observations=observations)
+        except Exception as exc:  # fall back to v1 / rules rather than failing the request
+            print(f"[FloodMLInferenceService] v2 unavailable ({exc}); using v1 path")
+
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
 
